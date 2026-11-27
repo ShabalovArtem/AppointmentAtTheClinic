@@ -1,6 +1,6 @@
 #!/bin/sh
 # Creates the topics "name:partitions" listed in TOPICS (the kafka-init service runs it once).
-# Existing topics are kept. To start an experiment from scratch see docs/ENVIRONMENT.md, "Kafka".
+# Existing topics are kept. To start an experiment from scratch, recreate the broker volume (docker compose down -v).
 set -eu
 
 BIN=/opt/kafka/bin

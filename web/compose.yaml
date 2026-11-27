@@ -1,6 +1,6 @@
 # All services of the Web project (labs 1-6 and the additional items). From this folder:
 #   cp .env.example .env && docker compose up -d --build
-# Addresses and ports: README.md; components: docs/ENVIRONMENT.md. Change or replace anything you need.
+# Addresses, ports and components: ../README.md.
 
 x-server: &server
   build: ./server

@@ -1,10 +1,38 @@
-# secrets and local settings of both parts (examples stay: .env.example)
+# Local configuration and access tokens (examples stay: .env.example)
 .env
-**/.env
-# Python / Node caches
-__pycache__/
-*.pyc
+.env.*
+!.env.example
+!.env.template
+tokens.txt
+tokens-*.txt
+tokens_*.txt
+
+# Generated datasets and simulator state
+data/
+rows.csv
+state.jsonl
+runs/
+
+# Local environments and dependencies
 .venv/
+venv/
 node_modules/
-# local experiment output written outside results folders
+
+# Python and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE settings
+.vscode/
+.idea/
+
+# Runtime logs and operating-system metadata
+logs/
 *.log
+.DS_Store
+Thumbs.db

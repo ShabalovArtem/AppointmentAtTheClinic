@@ -46,7 +46,7 @@ docker stack deploy -c configs/swarm/stack.yaml -c configs/swarm/faults.yaml web
 ```
 
 Файл точки відмови створюють у цьому каталозі, а журнал перевіряють через
-`docker service logs <ім’я_сервісу>`. Механізм та імена точок описано в [FAULTS.md](../../docs/FAULTS.md).
+`docker service logs <ім’я_сервісу>`. Механізм описано в `app/faults.py`, імена точок — у викликах `fault("...")`.
 
 ## Реєстр і змінні
 

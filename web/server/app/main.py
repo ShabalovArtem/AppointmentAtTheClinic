@@ -8,7 +8,7 @@ Your work goes into new modules that you include below. Where each lab plugs in:
                     separate processes: app/publisher.py, app/worker.py)
   TODO (O5.1)       POST /v1/ws-tickets; the gateway itself is app/gateway.py
   TODO (O6.3)       SIGTERM: lifecycle.start_draining(), finish started requests
-The contract of all routes is your openapi.yaml (start from openapi.example.yaml).
+The contract of all routes is openapi.yaml.
 """
 
 import asyncio

@@ -1,4 +1,4 @@
-"""Controlled failures (see docs/FAULTS.md).
+"""Controlled failures: a process dies at a chosen place (fault-injection experiments).
 
 Put `fault("after_commit_before_response")` exactly where the failure must happen. With
 FAULTS=on and the file /faults/<place> present the process removes the file, writes the

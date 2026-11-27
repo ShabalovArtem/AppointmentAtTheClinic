@@ -3,7 +3,7 @@
 Writes CSV to stdout from a small JSON description of the columns. The seed is fixed, so the
 plan "before" and "after" the index is measured on the same data. Standard library only.
 
-Run from the project root (the example schema; docs/ENVIRONMENT.md, D2.7):
+Run from the web/ folder (the example schema, D2.7):
 
     python tools/generator/generate.py tools/generator/spec.example.json 100000 > rows.csv
     docker compose exec -T postgres psql -U app \\
