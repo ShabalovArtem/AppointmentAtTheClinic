@@ -19,6 +19,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
     margin: 0;
@@ -65,15 +66,30 @@ a.pill:hover { border-color: var(--accent); color: var(--accent); }
 .pill.bad { background: var(--bad-soft); border-color: #efbcb7; color: var(--bad); }
 .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
-.token { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.token { display: flex; margin-left: auto; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .token input { width: 130px; }
+
+/* ---------- sections ---------- */
+.sections { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #ece8de; }
+.sections button {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+.sections button[aria-selected="true"] { background: var(--card); color: var(--accent); font-weight: 600; }
+.section { display: none; }
+.section.active { display: block; }
 
 /* ---------- tabs ---------- */
 nav.tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 16px 24px 0;
+    padding-bottom: 16px;
 }
 nav.tabs button {
     padding: 8px 16px;
@@ -108,7 +124,7 @@ main { padding: 16px 24px 32px; }
 @media (max-width: 1200px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
     .grid { grid-template-columns: 1fr; }
-    header, nav.tabs, main { padding-left: 16px; padding-right: 16px; }
+    header, main { padding-left: 16px; padding-right: 16px; }
     .links { margin-left: 0; }
 }
 
