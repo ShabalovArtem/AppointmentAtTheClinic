@@ -1,0 +1,11 @@
+{
+  "rounds": 20,
+  "patients": 16,
+  "statuses": {
+    "cancel:200": 320,
+    "close:200": 20
+  },
+  "deadlocks": 0,
+  "inconsistent_rounds": 0,
+  "ok": true
+}

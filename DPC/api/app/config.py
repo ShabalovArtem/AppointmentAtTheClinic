@@ -20,7 +20,7 @@ POOL_TIMEOUT_S = _float("POOL_TIMEOUT_S", 2.0)
 STATEMENT_TIMEOUT_MS = _int("STATEMENT_TIMEOUT_MS", 5000)
 
 API_TOKEN = os.environ.get("API_TOKEN", "dev-token")
-CLIENT_ORIGIN = os.environ.get("CLIENT_ORIGIN", "http://localhost:8083")
+CLIENT_ORIGIN = os.environ.get("CLIENT_ORIGIN", "http://localhost:8081")
 
 RAY_ADDRESS = os.environ.get("RAY_ADDRESS", "ray://localhost:10001")
 RUNNER_URL = os.environ.get("RUNNER_URL", "http://localhost:8000")

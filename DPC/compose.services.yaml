@@ -9,7 +9,7 @@ x-api: &api
   environment: &api-env
     DATABASE_URL: postgresql://app:app@postgres:5432/app
     API_TOKEN: ${API_TOKEN:-dev-token}
-    CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8083}
+    CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
     RAY_ADDRESS: ray://ray-head:10001
     RUNNER_URL: http://spark-runner:8000
     KAFKA_BOOTSTRAP: kafka:9092

@@ -7,7 +7,7 @@
 Сценарій B «результат невідомий»: app-a і app-b зупинено; клієнт вичерпує спроби/час і показує
 «Результат невідомий». Після запуску екземплярів кнопка «Перевірити ще раз (той самий ключ)» дає 201.
 
-Потрібно: стек запущено, клієнт на :8081 (python -m http.server 8081 --directory web/client),
+Потрібно: стек запущено, клієнт на :8081 (python -m http.server 8081 --directory client),
 pip install playwright. Із кореня проєкту:  python web/experiments/lab2/client_retry.py
 """
 

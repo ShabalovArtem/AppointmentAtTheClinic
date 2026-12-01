@@ -369,6 +369,13 @@ async def cancel_booking(booking_id: str, user: User) -> dict[str, Any]:
     held|confirmed -> cancelled, тому повторне скасування повертає той самий стан і слоти вдруге не віддає."""
     await ratelimit.check(user)
     async with db.connection() as conn, conn.transaction():
+        # Порядок блокувань, спільний із закриттям дня: день -> запис. Навпаки - deadlock (cancel_close_race.py).
+        await conn.execute(
+            """SELECT 1 FROM doctor_day
+               WHERE id = (SELECT doctor_day_id FROM booking WHERE id = %s AND patient_id = %s)
+               FOR NO KEY UPDATE""",
+            (booking_id, user["id"]),
+        )
         current = await (
             await conn.execute(
                 "SELECT status, slots, doctor_day_id FROM booking WHERE id = %s AND patient_id = %s FOR UPDATE",
@@ -419,7 +426,7 @@ async def close_doctor_day(doctor_day_id: str, staff: Staff) -> dict[str, Any]:
     await ratelimit.check(staff)
     async with db.connection() as conn, conn.transaction():
         day = await (
-            await conn.execute("SELECT id FROM doctor_day WHERE id = %s FOR UPDATE", (doctor_day_id,))
+            await conn.execute("SELECT id FROM doctor_day WHERE id = %s FOR NO KEY UPDATE", (doctor_day_id,))
         ).fetchone()
         if day is None:
             raise Problem(404, "not-found", "Doctor day not found")
