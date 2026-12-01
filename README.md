@@ -839,5 +839,6 @@ docker compose exec app-a touch /faults/after_commit_before_response
 ## 9. Внесок учасників
 
 | Учасник | Реалізовані пункти й виконані досліди |
+|---|---|
 | Шабалов | Web ЛР1, Web ЛР2, DPC ЛР1, DPC ЛР2, DPC ЛР3 |
 
