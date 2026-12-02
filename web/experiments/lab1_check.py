@@ -19,6 +19,7 @@ from collections import Counter
 from pathlib import Path
 
 results: list[dict] = []
+tokens: dict[str, str] = {}  # id пацієнта -> токен входу
 
 
 def call(base, method, path, user=None, body=None, raw=None, headers=None):
@@ -27,7 +28,7 @@ def call(base, method, path, user=None, body=None, raw=None, headers=None):
     if data is not None:
         req.add_header("Content-Type", "application/json")
     if user:
-        req.add_header("X-User-Id", user)
+        req.add_header("Authorization", f"Bearer {tokens[user]}")
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     if method == "POST" and path == "/v1/bookings" and "Idempotency-Key" not in (headers or {}):
@@ -59,6 +60,9 @@ def main() -> int:
     ap.add_argument("--out", default="web/results/lab1")
     a = ap.parse_args()
     B = a.base
+    for i in range(1, 6):
+        _, _, d = call(B, "POST", "/v1/auth/login", body={"login": f"patient{i}", "password": "patient-pass"})
+        tokens[d["user"]["id"]] = d["access_token"]
 
     # О1.6: /health на кожному екземплярі, X-Request-ID, балансування на обидва екземпляри
     for name, url in (("app-a", a.app_a), ("app-b", a.app_b)):
@@ -70,6 +74,10 @@ def main() -> int:
         instances[h.get("x-instance")] += 1
     s, h, _ = call(B, "GET", "/health", headers={"X-Request-ID": "check-req-1"})
     check("О1.6 X-Request-ID повертається", h.get("x-request-id") == "check-req-1", {"x-request-id": h.get("x-request-id")})
+    s, h, _ = call(B, "OPTIONS", "/v1/bookings", headers={
+        "Origin": "http://localhost:8081", "Access-Control-Request-Method": "POST", "X-Request-ID": "check-preflight-1"})
+    check("О1.6 X-Request-ID і для OPTIONS", s == 200 and h.get("x-request-id") == "check-preflight-1",
+          {"status": s, "x-request-id": h.get("x-request-id")})
     check("О1.6 nginx розподіляє на app-a і app-b", instances["app-a"] > 0 and instances["app-b"] > 0, dict(instances))
 
     # каталог
@@ -104,7 +112,7 @@ def main() -> int:
     s, _, d = call(B, "POST", "/v1/bookings", "p-1002", raw=b'{"doctor_day_id": ')
     check("пошкоджений JSON — 400", s == 400 and d.get("status") == 400, {"status": s, "body": d})
     s, _, d = call(B, "POST", "/v1/bookings", None, {"doctor_day_id": "dd-main", "slots": 1})
-    check("без X-User-Id — 401", s == 401, {"status": s, "body": d})
+    check("без входу — 401", s == 401, {"status": s, "body": d})
 
     # 409: останній слот dd-one, 20 одночасних пацієнтів через обидва екземпляри (попередньо до О2.1)
     statuses: list[int] = []

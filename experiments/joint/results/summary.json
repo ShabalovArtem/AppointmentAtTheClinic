@@ -3,21 +3,22 @@
   "slots_total": 10,
   "web_requests": 5,
   "web_statuses": {
-    "409": 5
+    "201": 5
   },
   "call_center_requests": 20,
   "call_center_submit_statuses": {
     "202": 20
   },
   "call_center_final": {
-    "rejected:no-free-slots": 10,
-    "done:": 10
+    "rejected:patient-already-booked": 1,
+    "done:": 5,
+    "rejected:no-free-slots": 14
   },
   "p-1001": {
-    "web": 409,
-    "call_center": "rejected:no-free-slots"
+    "web": 201,
+    "call_center": "rejected:patient-already-booked"
   },
-  "seconds": 5.16,
+  "seconds": 2.53,
   "resource_after": {
     "id": "dd-joint",
     "doctor_id": "doc-4",
@@ -29,7 +30,7 @@
     "closed": false,
     "booked": 10,
     "bookings": 10,
-    "web_bookings": 0,
+    "web_bookings": 5,
     "invariant_ok": true
   }
 }

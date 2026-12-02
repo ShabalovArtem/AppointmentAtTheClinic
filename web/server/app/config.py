@@ -18,6 +18,7 @@ POOL_MIN = _int("POOL_MIN", 1)
 POOL_SIZE = _int("POOL_SIZE", 10)
 POOL_TIMEOUT_S = _float("POOL_TIMEOUT_S", 2.0)
 STATEMENT_TIMEOUT_MS = _int("STATEMENT_TIMEOUT_MS", 2000)
+REQUEST_BUDGET_S = _float("REQUEST_BUDGET_S", 5.0)  # D2.6
 
 KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9094")
 GROUP_ID = os.environ.get("GROUP_ID", INSTANCE)
@@ -35,15 +36,18 @@ OTEL_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:
 INVARIANT_MODE = os.environ.get("INVARIANT_MODE", "protected")  # protected | conditional | unprotected
 HOLD_MINUTES = _int("HOLD_MINUTES", 15)  # C02: how long a web booking stays held
 SESSION_HOURS = _int("SESSION_HOURS", 12)  # lifetime of a login token
-USER_HEADER = os.environ.get("USER_HEADER", "on") == "on"  # X-User-Id without a token (labs 1-2)
+# lab 3: login attempts per (login, address) and per login within the window (D3.3)
+LOGIN_ATTEMPTS = _int("LOGIN_ATTEMPTS", 10)
+LOGIN_ATTEMPTS_TOTAL = _int("LOGIN_ATTEMPTS_TOTAL", 50)
+LOGIN_WINDOW_S = _int("LOGIN_WINDOW_S", 300)
 # lab 2: idempotency keys (O2.2) and the invariant modes (O2.1, D2.2)
 IDEMPOTENCY_TTL_HOURS = _int("IDEMPOTENCY_TTL_HOURS", 24)
 IDEMPOTENCY_WAIT_MS = _int("IDEMPOTENCY_WAIT_MS", 200)  # a duplicate waits this long, then 409
-IDEMPOTENCY_CLEANUP_S = _int("IDEMPOTENCY_CLEANUP_S", 60)
-IDEMPOTENCY_CLEANUP_BATCH = _int("IDEMPOTENCY_CLEANUP_BATCH", 500)
+# expired idempotency keys and sessions
+CLEANUP_S = _int("CLEANUP_S", 60)
+CLEANUP_BATCH = _int("CLEANUP_BATCH", 500)
 INVARIANT_GAP_MS = _int("INVARIANT_GAP_MS", 0)  # pause between read and write in INVARIANT_MODE=unprotected
 RATE_LIMIT_PER_MIN = _int("RATE_LIMIT_PER_MIN", 120)
-JWT_REVOCATION = os.environ.get("JWT_REVOCATION", "on") == "on"
 
 PROBLEM_BASE = os.environ.get("PROBLEM_BASE", "https://example.edu/problems/")
 

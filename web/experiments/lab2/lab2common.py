@@ -1,6 +1,7 @@
 """Спільне для дослідів Web ЛР2: HTTP без сторонніх залежностей, керування стендом, перцентилі."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -121,7 +122,7 @@ def percentile(values, q):
 
 
 def save(out: str, name: str, data) -> Path:
-    target = ROOT / out
+    target = ROOT / os.environ.get("RESULTS_ROOT", "") / out  # check_all.py - тимчасовий каталог
     target.mkdir(parents=True, exist_ok=True)
     (target / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return target / name

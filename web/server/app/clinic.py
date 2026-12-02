@@ -1,8 +1,7 @@
 """C02 «Запис до клініки», частина Web, ЛР1: каталог лікарів, головна операція (утримання слотів)
 і список власних записів із курсором.
 
-Користувач — токен входу (auth.py) або до ЛР3 заголовок X-User-Id. Для пацієнта його id — це й
-спільний з DPC patient_id.
+Користувач — токен входу (пакет auth). Для пацієнта його id — це й спільний з DPC patient_id.
 
 Головна операція POST /v1/bookings в ОДНІЙ транзакції:
   take_slots(doctor_day_id, slots)  — спільне з кол-центром DPC правило: блокування рядка doctor_day,
@@ -31,13 +30,11 @@ from .auth import Staff, User
 from .faults import fault
 from .jsonlog import log
 from .problems import Problem
+from .validation import Text
 
 router = APIRouter(prefix="/v1")
 
 ID_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
-
-
-# Поточний користувач: токен входу або (до ЛР3, USER_HEADER=on) заголовок X-User-Id — див. auth.py.
 
 
 # catalog
@@ -94,7 +91,7 @@ class BookingCreate(BaseModel):
 
     doctor_day_id: str = Field(pattern=ID_PATTERN)
     slots: int = Field(ge=1, le=2)
-    visit_reason: str | None = Field(default=None, max_length=500)
+    visit_reason: Text | None = Field(default=None, max_length=500)
 
 
 _BOOKING_SELECT = """
@@ -312,7 +309,7 @@ async def get_booking(booking_id: str, user: User, response: Response) -> dict[s
 
 class BookingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")  # власник, стан, версія, слоти — 422
-    visit_reason: str | None = Field(default=None, max_length=500)
+    visit_reason: Text | None = Field(default=None, max_length=500)
 
 
 def _etag_version(if_match: str | None) -> int:

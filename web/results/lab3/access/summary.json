@@ -1,0 +1,411 @@
+[
+  {
+    "item": "О3.1",
+    "check": "вхід на app-a, токен діє на app-b і через nginx",
+    "ok": true,
+    "evidence": {
+      "login": 200,
+      "expires_at": "2026-12-02T00:21:20.382124+00:00"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "відповідь із токеном не кешується",
+    "ok": true,
+    "evidence": "no-store"
+  },
+  {
+    "item": "О3.1",
+    "check": "у базі bcrypt-хеші паролів (вартість 10)",
+    "ok": true,
+    "evidence": "$2a$10$"
+  },
+  {
+    "item": "О3.1",
+    "check": "у базі SHA-256 токена, а не сам токен",
+    "ok": true,
+    "evidence": {
+      "token_as_is": "0",
+      "sha256": "1"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "хибний пароль і невідомий логін — однаковий 401",
+    "ok": true,
+    "evidence": {
+      "type": "https://example.edu/problems/invalid-credentials",
+      "title": "Wrong login or password",
+      "status": 401,
+      "instance": "/v1/auth/login"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "X-User-Id без токена не приймається — 401",
+    "ok": true,
+    "evidence": {
+      "type": "https://example.edu/problems/unauthorized",
+      "title": "Login required",
+      "status": 401,
+      "instance": "/v1/bookings"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "X-User-Id не змінює особу власника токена",
+    "ok": true,
+    "evidence": {
+      "id": "p-1002",
+      "login": "patient2",
+      "name": "Андрій Мельник",
+      "role": "patient"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "вихід на app-b: рядок сесії знищено, токен не діє на обох екземплярах",
+    "ok": true,
+    "evidence": {
+      "logout": 204,
+      "rows": "0",
+      "me": {
+        "app-a": 401,
+        "app-b": 401
+      }
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "вихід не зачіпає інших сесій",
+    "ok": true,
+    "evidence": 200
+  },
+  {
+    "item": "О3.1",
+    "check": "строк сесії минув — 401",
+    "ok": true,
+    "evidence": {
+      "status": 401
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "прострочену сесію прибрано з бази",
+    "ok": true,
+    "evidence": {
+      "rows": "0"
+    }
+  },
+  {
+    "item": "О3.1",
+    "check": "токенів і паролів у журналі немає",
+    "ok": true,
+    "evidence": {
+      "log_lines": 124
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "GET: чужий і відсутній запис — однаковий 404",
+    "ok": true,
+    "evidence": {
+      "type": "https://example.edu/problems/not-found",
+      "title": "Booking not found",
+      "status": 404
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "PATCH: чужий і відсутній запис — однаковий 404",
+    "ok": true,
+    "evidence": {
+      "type": "https://example.edu/problems/not-found",
+      "title": "Booking not found",
+      "status": 404
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "cancel: чужий і відсутній запис — однаковий 404",
+    "ok": true,
+    "evidence": {
+      "type": "https://example.edu/problems/not-found",
+      "title": "Booking not found",
+      "status": 404
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "роль staff не дає доступу до записів пацієнтів — 404",
+    "ok": true,
+    "evidence": {
+      "status": 404
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "чужі спроби не змінили запису",
+    "ok": true,
+    "evidence": "p-538a82324ba6|held|1|"
+  },
+  {
+    "item": "О3.2",
+    "check": "у списку лише власні записи",
+    "ok": true,
+    "evidence": [
+      "bk-c4e401a9819d4f03a2a6"
+    ]
+  },
+  {
+    "item": "О3.2",
+    "check": "зміна поля patient_id — 422, запис без змін",
+    "ok": true,
+    "evidence": {
+      "status": 422
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "зміна поля status — 422, запис без змін",
+    "ok": true,
+    "evidence": {
+      "status": 422
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "зміна поля version — 422, запис без змін",
+    "ok": true,
+    "evidence": {
+      "status": 422
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "реєстрація з роллю staff — 422",
+    "ok": true,
+    "evidence": {
+      "status": 422
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "символ NUL у тексті — 422, а не 500",
+    "ok": true,
+    "evidence": {
+      "status": 422
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "закриття дня: пацієнт — 403 (і для відсутнього дня), без входу — 401; день не змінено",
+    "ok": true,
+    "evidence": {
+      "пацієнт": 403,
+      "пацієнт, дня немає": 403,
+      "без входу": 401
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "розклад реєстратури пацієнту — 403",
+    "ok": true,
+    "evidence": {
+      "status": 403
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "зміна ролі діє з наступного запиту без нового входу",
+    "ok": true,
+    "evidence": {
+      "staff": 200,
+      "patient": 403
+    }
+  },
+  {
+    "item": "О3.2",
+    "check": "закриття дня реєстратором — 200, активні записи скасовано",
+    "ok": true,
+    "evidence": {
+      "status": 200,
+      "booking": "p-538a82324ba6|cancelled|2|"
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "OPTIONS: свій Origin дозволено явно (не *)",
+    "ok": true,
+    "evidence": [
+      200,
+      "http://localhost:8081"
+    ]
+  },
+  {
+    "item": "О3.3",
+    "check": "OPTIONS: сторонній Origin відхилено, дозволу немає",
+    "ok": true,
+    "evidence": [
+      400,
+      null
+    ]
+  },
+  {
+    "item": "О3.3",
+    "check": "OPTIONS: X-User-Id серед дозволених заголовків немає",
+    "ok": true,
+    "evidence": "Accept, Accept-Language, Authorization, Content-Language, Content-Type, Idempotency-Key, If-Match, X-Request-ID"
+  },
+  {
+    "item": "О3.3",
+    "check": "GET зі стороннього Origin: читання відповіді браузером не дозволено",
+    "ok": true,
+    "evidence": null
+  },
+  {
+    "item": "О3.3",
+    "check": "сторонній Origin: зміна з дійсним токеном — 403 до виконання",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "bookings": 0
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "сторонній Origin, форма text/plain: зміна з дійсним токеном — 403 до виконання",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "bookings": 0
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "Origin: null: зміна з дійсним токеном — 403 до виконання",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "bookings": 0
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "без Origin, Sec-Fetch-Site: cross-site: зміна з дійсним токеном — 403 до виконання",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "bookings": 0
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "вхід зі стороннього Origin — 403",
+    "ok": true,
+    "evidence": {
+      "status": 403
+    }
+  },
+  {
+    "item": "О3.3",
+    "check": "свій Origin: запис створено, відповідь дозволено читати",
+    "ok": true,
+    "evidence": {
+      "status": 201,
+      "allow_origin": "http://localhost:8081"
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "10 спроб через обидва екземпляри — 401, далі 429 з Retry-After, навіть із правильним паролем",
+    "ok": true,
+    "evidence": {
+      "tries": {
+        "401": 10
+      },
+      "next": 429,
+      "right_password": 429,
+      "retry_after": "299"
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "інший користувач із тієї самої адреси входить",
+    "ok": true,
+    "evidence": {
+      "status": 200
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "невідомий логін обмежується так само",
+    "ok": true,
+    "evidence": {
+      "401": 10,
+      "429": 2
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "успішний вхід обнуляє лічильник",
+    "ok": true,
+    "evidence": {
+      "before": [
+        401
+      ],
+      "login": 200,
+      "after": [
+        401
+      ]
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "підроблений X-Forwarded-For через nginx не обходить межу",
+    "ok": true,
+    "evidence": {
+      "401": 10,
+      "429": 2
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "підбір із 55 адрес: 50 спроб на логін, далі 429",
+    "ok": true,
+    "evidence": {
+      "401": 50,
+      "429": 5
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "60 спроб з однієї адреси не блокують власника з іншої",
+    "ok": true,
+    "evidence": {
+      "stranger": {
+        "401": 10,
+        "429": 50
+      },
+      "owner": 200
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "20 одночасних спроб: перевірено рівно 10",
+    "ok": true,
+    "evidence": {
+      "429": 10,
+      "401": 10
+    }
+  },
+  {
+    "item": "Д3.3",
+    "check": "час відповіді не видає, чи існує логін (різниця медіан до 25 %)",
+    "ok": true,
+    "evidence": {
+      "known_ms": 56.1,
+      "unknown_ms": 53.6
+    }
+  }
+]

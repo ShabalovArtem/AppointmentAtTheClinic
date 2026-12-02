@@ -8,12 +8,15 @@ web:
     - О1.6   # система, /health, журнал JSON
     - О2.3   # повтор після втраченої відповіді (after_commit_before_response)
     - О2.4   # повторні спроби в клієнті з тим самим ключем
+    - О3.3   # CORS і відхилення змін зі стороннього Origin
+    - О3.4   # сценарії входу й доступу в клієнті
     - Д2.1   # ліміт частоти змінювальних запитів (rate_limit нижче)
     - Д2.4   # умовна зміна з If-Match (PATCH /v1/bookings/{id})
     - Д2.5   # повторне скасування не повертає слоти вдруге
+    - Д2.6   # межі ресурсів: 503 з Retry-After
+    - Д3.3   # обмеження спроб входу (LOGIN_ATTEMPTS)
   # Користувачі для засобу: --user reader=patient1:patient-pass --user reader2=patient2:patient-pass
   #                         --user staff=registrar:registrar-pass
-  # До ЛР3 — заголовок X-User-Id: p-1001, p-1002, u-registrar.
   role_names:
     user: patient
     staff: staff
@@ -92,8 +95,6 @@ scenario:
     user: reader
     method: POST
     path: /v1/bookings
-    headers:
-      X-User-Id: p-1001
     body:
       doctor_day_id: dd-main
       slots: 1
@@ -132,8 +133,6 @@ scenario:
     user: reader
     method: GET
     path: "/v1/bookings/{booking}"
-    headers:
-      X-User-Id: p-1001
     status: 200
     expect:
       id: "{booking}"

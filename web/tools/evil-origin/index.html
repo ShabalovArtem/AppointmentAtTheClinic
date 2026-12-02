@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
   O3.3: a page of ANOTHER site that tries to change state in your system.
-  Serve it on another origin than your client (from the project root):
-    python -m http.server 8082 --bind 127.0.0.1 --directory tools/evil-origin
+  Serve it on another origin than your client (from the repository root):
+    python -m http.server 8082 --bind 127.0.0.1 --directory web/tools/evil-origin
   and open http://localhost:8082 while you are logged in to your client on http://localhost:8081.
   1. "fetch" - a cross-origin request with credentials: CORS must not let this page read the
      answer, and a changing request must be refused (403) BEFORE the action.
@@ -65,8 +65,8 @@
             <option>DELETE</option>
         </select>
     </label>
-    <label>Адреса <input id="url" value="http://localhost:8080/v1/holds"></label>
-    <label>Тіло JSON <textarea id="body">{"book_id": "b01", "branch_id": "central"}</textarea></label>
+    <label>Адреса <input id="url" value="http://localhost:8080/v1/bookings"></label>
+    <label>Тіло JSON <textarea id="body">{"doctor_day_id": "dd-main", "slots": 1}</textarea></label>
     <button id="fetch">fetch з credentials</button>
     <button id="form">HTML-форма (без preflight)</button>
 

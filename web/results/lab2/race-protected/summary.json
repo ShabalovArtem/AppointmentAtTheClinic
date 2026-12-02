@@ -8,9 +8,9 @@
     "409": 19
   },
   "by_instance": {
-    "app-b:201": 1,
-    "app-b:409": 9,
-    "app-a:409": 10
+    "app-a:201": 1,
+    "app-a:409": 9,
+    "app-b:409": 10
   },
   "refusal_types": {
     "no-free-slots": 19
@@ -28,144 +28,144 @@
   },
   "requests": [
     {
-      "patient": "p-76bda736065b",
-      "instance": "app-b",
+      "patient": "p-e8f21dec3a90",
+      "instance": "app-a",
       "status": 201,
       "type": null,
-      "ms": 4018.6
+      "ms": 68.7
     },
     {
-      "patient": "p-1354a02f019a",
+      "patient": "p-65511a88590e",
+      "instance": "app-a",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 73.4
+    },
+    {
+      "patient": "p-756a5e8f5094",
       "instance": "app-b",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 4028.0
+      "ms": 79.5
     },
     {
-      "patient": "p-215fe78543b7",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 4031.7
-    },
-    {
-      "patient": "p-66bae4e0f601",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 4032.3
-    },
-    {
-      "patient": "p-ef735bb4311c",
+      "patient": "p-b3edf06dc860",
       "instance": "app-b",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5043.2
+      "ms": 80.3
     },
     {
-      "patient": "p-6fc229070274",
+      "patient": "p-f9548816ca86",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5043.3
+      "ms": 85.1
     },
     {
-      "patient": "p-d3a332285e2f",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5047.1
-    },
-    {
-      "patient": "p-ba0bb75d623b",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5049.3
-    },
-    {
-      "patient": "p-f9b453f73f03",
+      "patient": "p-b19764c0240e",
       "instance": "app-b",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5052.5
+      "ms": 87.3
     },
     {
-      "patient": "p-7610d03be6dc",
+      "patient": "p-334973ba0825",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5053.6
+      "ms": 89.0
     },
     {
-      "patient": "p-a658e97693e3",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5056.0
-    },
-    {
-      "patient": "p-f169f69e5edf",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5059.2
-    },
-    {
-      "patient": "p-9a96eb57e2fd",
+      "patient": "p-63ff409cfef1",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5060.5
+      "ms": 91.9
     },
     {
-      "patient": "p-b490dd9cd86f",
+      "patient": "p-16d1ad6f9d9e",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5063.3
+      "ms": 93.8
     },
     {
-      "patient": "p-adc84d8be8b1",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5063.3
-    },
-    {
-      "patient": "p-c53bf6c7906c",
+      "patient": "p-dd9741d29477",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5064.6
+      "ms": 96.3
     },
     {
-      "patient": "p-5ab728ec7d44",
+      "patient": "p-213b5fccdf9d",
       "instance": "app-b",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5067.5
+      "ms": 99.2
     },
     {
-      "patient": "p-d6df416adffa",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5067.9
-    },
-    {
-      "patient": "p-c5ec348491fb",
+      "patient": "p-064de852cf7d",
       "instance": "app-a",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5070.5
+      "ms": 100.3
     },
     {
-      "patient": "p-039d37d17a77",
+      "patient": "p-1b426c19054c",
       "instance": "app-b",
       "status": 409,
       "type": "no-free-slots",
-      "ms": 5070.4
+      "ms": 103.8
+    },
+    {
+      "patient": "p-342354d8df32",
+      "instance": "app-b",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 104.4
+    },
+    {
+      "patient": "p-f955dedee10d",
+      "instance": "app-a",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 107.0
+    },
+    {
+      "patient": "p-0792634c82e1",
+      "instance": "app-b",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 106.9
+    },
+    {
+      "patient": "p-c2335d8f8913",
+      "instance": "app-b",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 110.7
+    },
+    {
+      "patient": "p-caf401a4ce7c",
+      "instance": "app-a",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 110.9
+    },
+    {
+      "patient": "p-86fab1956372",
+      "instance": "app-b",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 112.4
+    },
+    {
+      "patient": "p-e478f06a7cc2",
+      "instance": "app-b",
+      "status": 409,
+      "type": "no-free-slots",
+      "ms": 115.7
     }
   ]
 }

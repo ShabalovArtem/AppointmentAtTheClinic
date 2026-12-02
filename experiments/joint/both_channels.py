@@ -56,7 +56,11 @@ def main() -> int:
         return 2
 
     tag = uuid.uuid4().hex[:6]
-    web_users = [f"p-100{i}" for i in range(1, 6)]
+    web_tokens = {}
+    for i in range(1, 6):
+        _, d = call(f"{a.web}/v1/auth/login", "POST", {"login": f"patient{i}", "password": "patient-pass"})
+        web_tokens[d["user"]["id"]] = d["access_token"]
+    web_users = list(web_tokens)
     cc_patients = ["p-1001"] + [f"cc-{tag}-{i:02d}" for i in range(1, a.call_center)]
     cc_ids = [f"joint-{tag}-{i:02d}" for i in range(a.call_center)]
     web_status: dict[str, int] = {}
@@ -65,7 +69,8 @@ def main() -> int:
 
     def web(user):
         barrier.wait()
-        web_status[user] = call(f"{a.web}/v1/bookings", "POST", {"doctor_day_id": DAY, "slots": 1}, {"X-User-Id": user, "Idempotency-Key": f"joint-{tag}-{user}"})[0]
+        headers = {"Authorization": f"Bearer {web_tokens[user]}", "Idempotency-Key": f"joint-{tag}-{user}"}
+        web_status[user] = call(f"{a.web}/v1/bookings", "POST", {"doctor_day_id": DAY, "slots": 1}, headers)[0]
 
     def cc(rid, patient):
         barrier.wait()

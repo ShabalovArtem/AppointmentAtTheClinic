@@ -7,6 +7,7 @@ the same format. Which statuses and types your API uses is part of your contract
 
 from typing import Any
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -74,9 +75,19 @@ def install(app: FastAPI) -> None:
             problem = Problem(422, "invalid-request", "Invalid request data", errors=errors)
         return problem.response(request.url.path)
 
+    @app.exception_handler(psycopg.OperationalError)
+    async def on_database(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+        """D2.6: no free connection in time, statement timeout, database down - retry later."""
+        log("database.unavailable", error=type(exc).__name__)
+        return overloaded("Database is busy or unavailable").response(request.url.path)
+
     @app.exception_handler(Exception)
     async def on_crash(request: Request, exc: Exception) -> JSONResponse:
         return crash(request, exc)
+
+
+def overloaded(title: str) -> Problem:
+    return Problem(503, "overloaded", title, headers={"Retry-After": "1"})
 
 
 def crash(request: Request, exc: Exception) -> JSONResponse:

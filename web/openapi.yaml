@@ -3,7 +3,7 @@
 #   - x-course: main, list, object, update, cancel, staff-action, long-operation — для засобу перевірки.
 #   - Приклади main: normal (dd-main), scarce (dd-one, x-capacity: 1), missing; значення є в
 #     ../migrations/900_clinic_seed.sql. Позначки «ЛР2/ЛР3/ЛР4» — маршрути наступних робіт.
-#   - Користувач — токен входу (bearerAuth) або, поки USER_HEADER=on, заголовок X-User-Id (userHeader).
+#   - Користувач — токен входу (bearerAuth).
 openapi: 3.1.0
 info:
   title: Клініка — запис до лікаря (частина Web)
@@ -15,13 +15,13 @@ info:
     Контракт API. Помилки — Problem Details (RFC 9457, `application/problem+json`).
     Ідентифікатори — рядки. Гроші — ціле число мінімальних одиниць і валюта. Час — RFC 3339 із зоною.
     Календарні дати прийому — `date` у зоні клініки (`clinic_tz`).
-    Користувач — токен `Authorization: Bearer` з `/v1/auth/login` або `/v1/auth/register`;
-    поки `USER_HEADER=on` (ЛР1–ЛР2), без токена приймається заголовок `X-User-Id`.
+    Користувач — токен `Authorization: Bearer` з `/v1/auth/login` або `/v1/auth/register`.
+    Чужий і відсутній об'єкт — однаковий 404; функція персоналу без ролі staff — 403.
+    Змінювальний запит зі стороннього сайту (Origin не клієнта або Sec-Fetch-Site: cross-site) — 403 до виконання.
 servers:
   - url: http://localhost:8080
 security:
   - bearerAuth: []
-  - userHeader: []
 
 tags:
   - name: service
@@ -96,6 +96,7 @@ paths:
                   type: string
                   format: password
                   minLength: 8
+                  description: Від 8 символів, до 72 байтів UTF-8 (межа bcrypt)
                 name:
                   type: string
                   minLength: 2
@@ -119,10 +120,14 @@ paths:
                 $ref: "#/components/schemas/Session"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/auth/login:
     post:
       tags:
@@ -165,17 +170,29 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/auth/logout:
     post:
       tags:
         - auth
       operationId: logout
-      summary: Вихід
+      summary: Вихід — сесію знищено на сервері, токен одразу не діє на обох екземплярах
       responses:
         "204":
           description: Вихід виконано
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/me:
     get:
       tags:
@@ -206,6 +223,8 @@ paths:
                       - staff
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/doctors:
     get:
@@ -235,6 +254,8 @@ paths:
                       - id: doc-1
                         full_name: Іваненко Олег Петрович
                         specialty: терапевт
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/doctors/{id}/days:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -280,6 +301,8 @@ paths:
                           currency: UAH
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/bookings:
     get:
@@ -311,6 +334,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     post:
       tags:
         - bookings
@@ -395,6 +420,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -403,6 +430,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/bookings/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -427,6 +456,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     patch:
       tags:
         - bookings
@@ -463,6 +494,8 @@ paths:
                 $ref: "#/components/schemas/Booking"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "412":
@@ -471,6 +504,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/bookings/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -489,10 +524,14 @@ paths:
                 $ref: "#/components/schemas/Booking"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/doctor-days:
     get:
       tags:
@@ -517,6 +556,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/doctor-days/{id}/close:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -546,6 +587,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/bookings/{id}/coverage-checks:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -582,10 +625,14 @@ paths:
                 $ref: "#/components/schemas/Operation"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/operations/{op}:
     get:
@@ -613,6 +660,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/me/notifications:
     get:
@@ -646,6 +695,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "410":
           $ref: "#/components/responses/Gone"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/me/notifications/head:
     get:
       tags:
@@ -666,6 +717,8 @@ paths:
                     type: integer
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/ws-tickets:
     post:
       tags:
@@ -690,6 +743,10 @@ paths:
                     format: date-time
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/ws:
     get:
       tags:
@@ -716,11 +773,6 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-    userHeader:
-      type: apiKey
-      in: header
-      name: X-User-Id
-      description: До ЛР3 — ідентифікатор заздалегідь створеного користувача (p-1001 ... p-1005, u-registrar)
 
   parameters:
     Id:

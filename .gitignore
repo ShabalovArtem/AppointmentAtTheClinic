@@ -36,6 +36,7 @@ logs/
 *.log
 .DS_Store
 Thumbs.db
+звіти
 README-template DPC.md
 README-template web.md
 web-project-guide-2026.pdf

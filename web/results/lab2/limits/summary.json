@@ -1,0 +1,20 @@
+{
+  "clients": 40,
+  "statuses": {
+    "503": 40
+  },
+  "titles": {
+    "Database is busy or unavailable": 40
+  },
+  "all_with_retry_after": true,
+  "slowest_s": 4.05,
+  "health_under_load": {
+    "status": 200,
+    "ms": 18.5
+  },
+  "after_release": 200,
+  "pool_size": 10,
+  "max_connections": 100,
+  "connections_now": 16,
+  "ok": true
+}

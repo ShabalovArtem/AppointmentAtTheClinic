@@ -1,0 +1,160 @@
+"""Усі підготовлені перевірки виконаних пунктів однією командою (методичка Web, розд. 1.8).
+
+Із кореня проєкту (стек запущено: docker compose up -d --build nginx api):
+    python experiments/check_all.py --reset            # обидва курси
+    python experiments/check_all.py --reset --only web # web | dpc | joint
+
+УВАГА: --reset скидає дані сайту (web/experiments/reset_web.sql) і тестові дні дослідів; без нього скрипт нічого
+не запускає. Результати пишуться у тимчасовий каталог, а не у web/results і DPC/results.
+Вимірювальні досліди (speedup, accuracy, backpressure, compare, explain) сюди не входять: це не перевірки «так/ні».
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB, DPC = "web/experiments", "DPC/experiments"
+RESET_WEB, RESET_JOINT, RESET_RACE = f"{WEB}/reset_web.sql", "experiments/joint/reset.sql", f"{DPC}/lab1/reset.sql"
+LOCAL = {"EXECUTION": "local", "CS_GAP_MS": "50"}
+
+
+@dataclass
+class Step:
+    part: str
+    items: str
+    command: list[str]
+    reset: list[str] = field(default_factory=list)  # SQL-файли перед перевіркою
+    api_env: dict[str, str] | None = None  # режим api DPC; None — типовий
+    expected: int = 0  # код виходу: дослід «без захисту» має завершитися невдачею
+    needs: str | None = None  # модуль Python, без якого крок пропускається
+
+
+def steps(out: Path) -> list[Step]:
+    def o(name: str) -> list[str]:
+        return ["--out", str(out / name)]
+
+    race = [f"{DPC}/lab1/race.py", "--doctor-day"]
+    return [
+        Step("web", "ЛР1", [f"{WEB}/lab1_check.py", *o("w1")], [RESET_WEB]),
+        Step("web", "маршрути картки, Д2.4, Д2.5", [f"{WEB}/card_routes_check.py", *o("wc")], [RESET_WEB]),
+        Step("web", "О2.1 protected", [f"{WEB}/lab2/race.py", *o("wr1")], [RESET_WEB]),
+        Step("web", "О2.1 conditional", [f"{WEB}/lab2/race.py", "--mode", "conditional", *o("wr2")]),
+        Step("web", "О2.1 без захисту", [f"{WEB}/lab2/race.py", "--mode", "unprotected", "--gap-ms", "50", *o("wr3")]),
+        Step("web", "О2.2, Д2.1", [f"{WEB}/lab2/idempotency_check.py", *o("wi")]),
+        Step("web", "О2.2 дублікат під час обробки", [f"{WEB}/lab2/in_progress.py", *o("wp")]),
+        Step("web", "О2.3", [f"{WEB}/lab2/lost_response.py", *o("wl")]),
+        Step("web", "О2.4 (браузер)", [f"{WEB}/lab2/client_retry.py", *o("wb")], needs="playwright"),
+        Step("web", "Д2.6", [f"{WEB}/lab2/limits.py", *o("wm")]),
+        Step("web", "скасування і закриття дня", [f"{WEB}/cancel_close_race.py", "--rounds", "5", *o("wcc")]),
+        Step("web", "О3.1-О3.3, Д3.3", [f"{WEB}/lab3/access_check.py", *o("w3")]),
+        Step("web", "О3.4 (браузер)", [f"{WEB}/lab3/client_access.py", *o("w3b")], needs="playwright"),
+        Step("dpc", "О1.2, О1.3, О1.5", [f"{DPC}/lab1/queue_full.py", "--clients", "16", "--seconds", "30", *o("dq")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
+        Step("dpc", "О1.4 із захистом", [*race, "race-locked", *o("dr1")], [RESET_RACE], LOCAL),
+        Step("dpc", "О1.4 без захисту", [*race, "race-unprotected", *o("dr2")], [RESET_RACE],
+             LOCAL | {"RESOURCE_MODE": "unprotected"}, expected=1),
+        Step("dpc", "О2.1", [f"{DPC}/lab2/correctness.py"]),
+        Step("dpc", "О2.4", [f"{DPC}/lab2/shared_sum.py"]),
+        Step("dpc", "Д2.5, Д2.6", [f"{DPC}/lab2/extras.py"]),
+        Step("dpc", "О3.1, О3.4", [f"{DPC}/lab3/fault.py"]),
+        Step("dpc", "О3.3", [f"{DPC}/lab3/receiver_check.py"]),
+        Step("joint", "два канали на один день", ["experiments/joint/both_channels.py", *o("j")], [RESET_WEB, RESET_JOINT]),
+    ]
+
+
+def compose(*args: str, env: dict[str, str] | None = None, stdin: bytes | None = None) -> None:
+    subprocess.run(["docker", "compose", *args], cwd=ROOT, env={**os.environ, **(env or {})}, input=stdin, check=True,
+                   capture_output=True)
+
+
+def wait_api(execution: str) -> None:
+    """Чекає, доки api відповідає у потрібному режимі."""
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen("http://localhost:8000/metrics", timeout=3) as r:
+                if f'"execution":"{execution}"' in r.read().decode():
+                    return
+        except OSError:
+            pass
+        time.sleep(1)
+    raise SystemExit("api DPC не відповідає")
+
+
+def set_api(env: dict[str, str] | None) -> None:
+    compose("up", "-d", "--no-deps", "--force-recreate", "api", env=env)
+    wait_api((env or {}).get("EXECUTION", "ray"))
+
+
+def available(module: str | None) -> bool:
+    import importlib.util
+
+    return module is None or importlib.util.find_spec(module) is not None
+
+
+def serve_client() -> subprocess.Popen | None:
+    """Клієнт на :8081 для браузерних перевірок, якщо його ще не запущено."""
+    try:
+        urllib.request.urlopen("http://localhost:8081", timeout=2).close()
+        return None
+    except OSError:
+        return subprocess.Popen([sys.executable, "-m", "http.server", "8081", "--bind", "127.0.0.1", "--directory", "client"],
+                                cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run(step: Step, out: Path) -> str:
+    if not available(step.needs):
+        return "SKIP"
+    for path in step.reset:
+        compose("exec", "-T", "postgres", "psql", "-q", "-U", "app", "-d", "app", "-v", "ON_ERROR_STOP=1",
+                stdin=(ROOT / path).read_bytes())
+    result = subprocess.run([sys.executable, *step.command], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", env={**os.environ, "RESULTS_ROOT": str(out), "PYTHONIOENCODING": "utf-8"})
+    if result.returncode == step.expected and "Traceback" not in result.stderr:
+        return "OK"
+    print((result.stdout + result.stderr)[-1500:])
+    return "FAIL"
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reset", action="store_true", help="дозволити скидання даних сайту й тестових днів")
+    ap.add_argument("--only", choices=["web", "dpc", "joint"])
+    a = ap.parse_args()
+    if not a.reset:
+        print(__doc__)
+        return 2
+
+    out = Path(tempfile.mkdtemp(prefix="clinic-check-"))
+    client = serve_client()
+    verdicts: list[str] = []
+    current: dict[str, str] | None = None
+    try:
+        for step in steps(out):
+            if a.only and step.part != a.only:
+                continue
+            if step.api_env != current:
+                set_api(step.api_env)
+                current = step.api_env
+            started = time.monotonic()
+            verdict = run(step, out)
+            verdicts.append(verdict)
+            print(f"{verdict:4} {step.part:5} {step.items}  ({time.monotonic() - started:.0f} с)", flush=True)
+    finally:
+        if current is not None:
+            set_api(None)
+        if client:
+            client.terminate()
+    print(f"\nOK {verdicts.count('OK')}, FAIL {verdicts.count('FAIL')}, SKIP {verdicts.count('SKIP')}; результати: {out}")
+    return 1 if "FAIL" in verdicts else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

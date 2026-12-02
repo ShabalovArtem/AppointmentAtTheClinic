@@ -47,7 +47,7 @@ def main() -> int:
     out["ok"] = ok
     path = c.save("DPC/results/lab2/shared-sum", "summary.json", out)
     print(f"\n{'OK' if ok else 'CHECK'} -> {path}")
-    return 0
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

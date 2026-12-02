@@ -1,0 +1,133 @@
+[
+  {
+    "check": "вхід; токен лише в sessionStorage, не в localStorage і не в cookie",
+    "ok": true,
+    "evidence": {
+      "cookie": ""
+    }
+  },
+  {
+    "check": "сесія відновлюється після перезавантаження сторінки",
+    "ok": true,
+    "evidence": "пацієнт · lab3c-0eb78-000 · p-0c878d43228a"
+  },
+  {
+    "check": "вихід: токен видалено в клієнті й не діє на сервері",
+    "ok": true,
+    "evidence": {
+      "me": 401
+    }
+  },
+  {
+    "check": "вкладка реєстратури пацієнту не показується",
+    "ok": true,
+    "evidence": null
+  },
+  {
+    "check": "клієнт підставив запис іншого пацієнта",
+    "ok": true,
+    "evidence": "bk-b8da9a529dde47b480ba"
+  },
+  {
+    "check": "чужий і відсутній запис — однаковий 404",
+    "ok": true,
+    "evidence": [
+      [
+        "Чужий запис",
+        "lab3c-6e62e-000",
+        "404",
+        "Booking not found"
+      ],
+      [
+        "Відсутній запис",
+        "lab3c-6e62e-000",
+        "404",
+        "Booking not found"
+      ]
+    ]
+  },
+  {
+    "check": "Зміна власника, стану й версії — 422",
+    "ok": true,
+    "evidence": [
+      "Зміна власника, стану й версії",
+      "lab3c-6e62e-000",
+      "422",
+      "Invalid request data"
+    ]
+  },
+  {
+    "check": "Функція персоналу — 403",
+    "ok": true,
+    "evidence": [
+      "Функція персоналу",
+      "lab3c-6e62e-000",
+      "403",
+      "Only registry staff may do this"
+    ]
+  },
+  {
+    "check": "Без входу — 401",
+    "ok": true,
+    "evidence": [
+      "Без входу",
+      "гість",
+      "401",
+      "Login required"
+    ]
+  },
+  {
+    "check": "без ідентифікатора чужого запису спроба не виконується",
+    "ok": true,
+    "evidence": "Вкажіть ідентифікатор запису іншого пацієнта."
+  },
+  {
+    "check": "X-User-Id: браузер не надсилає запит (заголовок не дозволено в CORS)",
+    "ok": true,
+    "evidence": [
+      "X-User-Id замість токена",
+      "гість",
+      "без відповіді",
+      "браузер не надіслав запит: CORS не дозволяє цього заголовка або немає зв'язку"
+    ]
+  },
+  {
+    "check": "пізній 401 попередньої сесії не завершує нової",
+    "ok": true,
+    "evidence": {
+      "held": 1,
+      "user": "пацієнт · lab3c-6e62e-000 · p-97ddc6ef579f"
+    }
+  },
+  {
+    "check": "стороння сторінка, fetch: браузер не дав прочитати відповідь, записів не додалося",
+    "ok": true,
+    "evidence": {
+      "page": "the browser did not let this page read the answer (CORS): TypeError: Failed to fetch",
+      "bookings": 2
+    }
+  },
+  {
+    "check": "стороння сторінка, HTML-форма без preflight: 403, записів не додалося",
+    "ok": true,
+    "evidence": {
+      "status": 403,
+      "bookings": 2
+    }
+  },
+  {
+    "check": "сесія жертви не постраждала",
+    "ok": true,
+    "evidence": "lab3c-6e62e-000"
+  },
+  {
+    "check": "сесію завершено на сервері: клієнт просить увійти знову",
+    "ok": true,
+    "evidence": "Сесію завершено. Увійдіть знову."
+  },
+  {
+    "check": "помилок JavaScript немає",
+    "ok": true,
+    "evidence": []
+  }
+]

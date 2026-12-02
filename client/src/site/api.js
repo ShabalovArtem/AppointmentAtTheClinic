@@ -7,9 +7,13 @@ export const API = WEB_API;
 let token = null;
 export const setToken = (value) => { token = value; };
 
+const authHeaders = () => (token ? {Authorization: `Bearer ${token}`} : {});
+/** Чи запит надіслано з поточним токеном, а не з токеном попередньої сесії. */
+export const isCurrentAuth = (auth) => auth?.Authorization === authHeaders().Authorization;
+
 export const {call, onCall} = createClient({
     base: API,
-    authHeaders: () => (token ? {Authorization: `Bearer ${token}`} : {}),
+    authHeaders,
 });
 
 // О2.4: повторні спроби з тим самим ключем

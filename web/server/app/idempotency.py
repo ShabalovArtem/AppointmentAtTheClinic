@@ -17,7 +17,6 @@
 перестановка полів чи `"visit_reason": null` замість відсутнього поля відбиток не змінюють.
 """
 
-import asyncio
 import hashlib
 import json
 from typing import Any
@@ -26,8 +25,7 @@ import psycopg
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
-from . import config, db
-from .jsonlog import log
+from . import config
 from .problems import Problem
 
 CREATE_BOOKING = "create_booking"
@@ -101,29 +99,3 @@ def in_progress() -> Problem:
 
 
 LockTimeout = psycopg.errors.LockNotAvailable
-
-
-async def cleanup_loop() -> None:
-    """Прибирання прострочених ключів порціями по IDEMPOTENCY_CLEANUP_BATCH рядків.
-    Працює в кожному екземплярі; SKIP LOCKED не дає двом екземплярам чекати один на одного."""
-    while True:
-        await asyncio.sleep(config.IDEMPOTENCY_CLEANUP_S)
-        total = batches = 0
-        try:
-            while True:
-                async with db.connection() as conn:
-                    cur = await conn.execute(
-                        """DELETE FROM idempotency_key WHERE ctid = ANY(ARRAY(
-                             SELECT ctid FROM idempotency_key WHERE expires_at < now()
-                             LIMIT %s FOR UPDATE SKIP LOCKED))""",
-                        (config.IDEMPOTENCY_CLEANUP_BATCH,),
-                    )
-                    deleted = cur.rowcount
-                total += deleted
-                batches += 1
-                if deleted < config.IDEMPOTENCY_CLEANUP_BATCH:
-                    break
-        except (psycopg.Error, OSError) as exc:
-            log("idempotency.cleanup_failed", error=type(exc).__name__)
-        if total:
-            log("idempotency.cleanup", deleted=total, batches=batches, batch_size=config.IDEMPOTENCY_CLEANUP_BATCH)

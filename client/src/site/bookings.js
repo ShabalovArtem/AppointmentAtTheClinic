@@ -1,10 +1,21 @@
 // Мої записи: усі сторінки курсора, зміна причини (If-Match), скасування.
 import {$, esc} from "../core/dom.js";
+import {session} from "../core/storage.js";
 import {call} from "./api.js";
 import {currentUser} from "./auth.js";
 import {CANCEL_UA, dayText, momentText, money, okHtml, problemHtml, statusBadge} from "./format.js";
 
 const bookingsById = new Map();
+
+// Останній переглянутий запис кожного пацієнта цієї вкладки — для демонстрації чужого об'єкта (О3.4).
+const SEEN_KEY = "web.seen-bookings";
+const seenBookings = () => JSON.parse(session.get(SEEN_KEY) ?? "{}");
+
+export function foreignBookingId() {
+    if (!currentUser()) return undefined;
+    const other = Object.entries(seenBookings()).find(([owner]) => owner !== currentUser().id);
+    return other?.[1];
+}
 
 export async function loadAllBookings() {
     if (!currentUser()) return;
@@ -23,6 +34,7 @@ export async function loadAllBookings() {
         } while (cursor && pages < 200);
         bookingsById.clear();
         rows.forEach((b) => bookingsById.set(b.id, b));
+        if (rows.length) session.set(SEEN_KEY, JSON.stringify({...seenBookings(), [rows[0].patient_id]: rows[0].id}));
         $("pages-info").textContent = `${rows.length} записів, ${pages} стор.`;
         $("bookings").innerHTML = rows.length ? rows.map((b) => {
             const active = b.status === "held" || b.status === "confirmed";

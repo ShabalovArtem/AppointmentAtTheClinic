@@ -43,7 +43,7 @@ DRAIN_TIMEOUT_S = _float("DRAIN_TIMEOUT_S", 100.0)  # how long the shutdown wait
 COMPUTE_START_METHOD = os.environ.get("COMPUTE_START_METHOD", "forkserver")  # forkserver | fork | spawn (O2.3)
 COMPUTE_TOLERANCE = _float("COMPUTE_TOLERANCE", 1e-6)  # relative tolerance against the reference (O2.1)
 EXECUTION = os.environ.get("EXECUTION", "local")  # local | ray (lab 3)
-IN_FLIGHT_LIMIT = _int("IN_FLIGHT_LIMIT", 8)  # O3.2
+IN_FLIGHT_LIMIT = _int("IN_FLIGHT_LIMIT", 4)  # O3.2; equals WORKERS, so O1.3 holds with Ray too
 RECEIVER_DELAY_MS = _int("RECEIVER_DELAY_MS", 0)  # D3.4
 # lab 3: Ray tasks and the effect receiver
 RECEIVER_URL = os.environ.get("RECEIVER_URL", "http://api:8000")  # where Ray tasks publish effects (O3.3)

@@ -4,18 +4,13 @@
   "doctor_day": "web-race-unprotected",
   "patients": 20,
   "statuses": {
-    "201": 4,
-    "409": 16
+    "201": 20
   },
   "by_instance": {
-    "app-a:201": 2,
-    "app-b:201": 2,
-    "app-b:409": 8,
-    "app-a:409": 8
+    "app-a:201": 10,
+    "app-b:201": 10
   },
-  "refusal_types": {
-    "no-free-slots": 16
-  },
+  "refusal_types": {},
   "resource_before": {
     "slots_total": 1,
     "slots_taken": 0,
@@ -24,149 +19,149 @@
   "resource_after": {
     "slots_total": 1,
     "slots_taken": 1,
-    "booked": 4,
+    "booked": 20,
     "invariant_ok": false
   },
   "requests": [
     {
-      "patient": "p-e33a7f864ce0",
+      "patient": "p-002cd1252d1b",
       "instance": "app-a",
       "status": 201,
       "type": null,
-      "ms": 4067.0
+      "ms": 103.6
     },
     {
-      "patient": "p-b9d8589e7570",
-      "instance": "app-b",
-      "status": 201,
-      "type": null,
-      "ms": 4081.3
-    },
-    {
-      "patient": "p-ed144aeb81ac",
-      "instance": "app-b",
-      "status": 201,
-      "type": null,
-      "ms": 4084.4
-    },
-    {
-      "patient": "p-85554f9b80e9",
+      "patient": "p-e2d19f0e48cc",
       "instance": "app-a",
       "status": 201,
       "type": null,
-      "ms": 4087.5
+      "ms": 105.8
     },
     {
-      "patient": "p-042e0637a8e8",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5032.6
-    },
-    {
-      "patient": "p-af74e64ec63e",
-      "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5037.9
-    },
-    {
-      "patient": "p-343dbddd3aac",
+      "patient": "p-4d9ae0ecf073",
       "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5037.2
+      "status": 201,
+      "type": null,
+      "ms": 110.2
     },
     {
-      "patient": "p-00fda442262b",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5038.9
-    },
-    {
-      "patient": "p-81b7543f9c08",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5042.8
-    },
-    {
-      "patient": "p-b3a5bab8a3be",
+      "patient": "p-d7203a8d1ad9",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5044.2
+      "status": 201,
+      "type": null,
+      "ms": 113.2
     },
     {
-      "patient": "p-53f5faacde7c",
+      "patient": "p-257f4aeaad76",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5042.9
+      "status": 201,
+      "type": null,
+      "ms": 117.9
     },
     {
-      "patient": "p-146597e27c37",
+      "patient": "p-d571099e2b85",
       "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5044.6
+      "status": 201,
+      "type": null,
+      "ms": 120.3
     },
     {
-      "patient": "p-f374c4852cf5",
+      "patient": "p-9fbe7a77dfb7",
       "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5047.2
+      "status": 201,
+      "type": null,
+      "ms": 124.5
     },
     {
-      "patient": "p-17f900554f60",
+      "patient": "p-af9ed764ad0b",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5047.6
+      "status": 201,
+      "type": null,
+      "ms": 127.7
     },
     {
-      "patient": "p-61f9e1ab5550",
+      "patient": "p-2ba985aabfad",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5049.1
+      "status": 201,
+      "type": null,
+      "ms": 133.6
     },
     {
-      "patient": "p-c3784c080999",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5050.5
-    },
-    {
-      "patient": "p-f5926cb9f38e",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5050.4
-    },
-    {
-      "patient": "p-1e5572184df1",
-      "instance": "app-a",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5053.3
-    },
-    {
-      "patient": "p-9f67f219a67b",
+      "patient": "p-1bfedef39c82",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5055.3
+      "status": 201,
+      "type": null,
+      "ms": 137.2
     },
     {
-      "patient": "p-e801a246e0da",
+      "patient": "p-705253a5fac7",
+      "instance": "app-a",
+      "status": 201,
+      "type": null,
+      "ms": 139.9
+    },
+    {
+      "patient": "p-845d7867a2fa",
       "instance": "app-b",
-      "status": 409,
-      "type": "no-free-slots",
-      "ms": 5054.7
+      "status": 201,
+      "type": null,
+      "ms": 145.0
+    },
+    {
+      "patient": "p-dd877383fd0d",
+      "instance": "app-b",
+      "status": 201,
+      "type": null,
+      "ms": 150.4
+    },
+    {
+      "patient": "p-71505cc7d596",
+      "instance": "app-b",
+      "status": 201,
+      "type": null,
+      "ms": 152.8
+    },
+    {
+      "patient": "p-dfe22e62e0de",
+      "instance": "app-b",
+      "status": 201,
+      "type": null,
+      "ms": 158.2
+    },
+    {
+      "patient": "p-80bdb607700e",
+      "instance": "app-a",
+      "status": 201,
+      "type": null,
+      "ms": 164.9
+    },
+    {
+      "patient": "p-dcaad41ada3e",
+      "instance": "app-a",
+      "status": 201,
+      "type": null,
+      "ms": 165.5
+    },
+    {
+      "patient": "p-63dc0b185e23",
+      "instance": "app-a",
+      "status": 201,
+      "type": null,
+      "ms": 171.6
+    },
+    {
+      "patient": "p-be9d962e9551",
+      "instance": "app-b",
+      "status": 201,
+      "type": null,
+      "ms": 174.4
+    },
+    {
+      "patient": "p-703d00d53d1b",
+      "instance": "app-a",
+      "status": 201,
+      "type": null,
+      "ms": 177.7
     }
   ]
 }

@@ -1,6 +1,7 @@
 // Сайт пацієнта. Відповіді читаються за відомими полями — додаткові поля нічого не ламають (О1.7).
 import {$} from "../core/dom.js";
 import {watchHealth} from "../core/health.js";
+import {openAccess} from "./access.js";
 import {API} from "./api.js";
 import {startAuth} from "./auth.js";
 import {loadAllBookings} from "./bookings.js";
@@ -8,7 +9,7 @@ import {loadDoctors} from "./catalog.js";
 import {loadRegistry} from "./registry.js";
 import "./trace.js";
 
-const onOpen = {mine: loadAllBookings, registry: loadRegistry};
+const onOpen = {mine: loadAllBookings, registry: loadRegistry, access: openAccess};
 const tabs = [...document.querySelectorAll(".subtabs button")];
 
 function openPane(name) {

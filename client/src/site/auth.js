@@ -1,7 +1,10 @@
 // Вхід, реєстрація, вихід і відновлення сесії.
+// Токен — у sessionStorage: лише ця вкладка й це походження, зникає із закриттям вкладки. Браузер не надсилає
+// його сам, тож стороння сторінка не має чим підписати запит; від XSS захищає екранування (esc) усіх даних.
 import {$, esc} from "../core/dom.js";
+import {Problem} from "../core/http.js";
 import {session} from "../core/storage.js";
-import {call, setToken} from "./api.js";
+import {call, isCurrentAuth, onCall, setToken} from "./api.js";
 import {okHtml, problemHtml} from "./format.js";
 
 let me = null; // {id, login, name, role}
@@ -29,11 +32,30 @@ function applyUser(user) {
     onUserChange(user);
 }
 
-async function startSession(data) {
+/** Завершує сесію, яку не вдалося перевірити після перезавантаження сторінки, щоб вона не лишилась на сервері. */
+function discardUnverified() {
+    const token = session.get(TOKEN_KEY);
+    if (token) call("POST", "/v1/auth/logout", {headers: {Authorization: `Bearer ${token}`}}).catch(() => {});
+}
+
+function startSession(data) {
+    discardUnverified();
     setToken(data.access_token);
     session.set(TOKEN_KEY, data.access_token);
     applyUser(data.user);
 }
+
+function endSession(message = "") {
+    setToken(null);
+    session.set(TOKEN_KEY, null);
+    $("auth-result").innerHTML = message && `<div class="problem-box">${esc(message)}</div>`;
+    applyUser(null);
+}
+
+// Сесія минула або її завершено на сервері: наступний запит отримує 401.
+onCall(({status, path, auth}) => {
+    if (status === 401 && me && isCurrentAuth(auth) && path !== "/v1/auth/logout") endSession("Сесію завершено. Увійдіть знову.");
+});
 
 $("login-form").onsubmit = async (event) => {
     event.preventDefault();
@@ -42,7 +64,7 @@ $("login-form").onsubmit = async (event) => {
     try {
         const {data} = await call("POST", "/v1/auth/login", {body: {login: form.get("login").trim(), password: form.get("password")}});
         event.target.reset();
-        await startSession(data);
+        startSession(data);
     } catch (error) {
         $("auth-result").innerHTML = problemHtml(error);
     }
@@ -61,7 +83,7 @@ $("register-form").onsubmit = async (event) => {
             body: {name: form.get("name").trim(), login: form.get("login").trim(), password: form.get("password")},
         });
         event.target.reset();
-        await startSession(data);
+        startSession(data);
         $("auth-result").innerHTML = okHtml(`<b>201 · Обліковий запис створено.</b> Вітаємо, ${esc(data.user.name)}! Тепер можна записатися до лікаря.`);
     } catch (error) {
         $("auth-result").innerHTML = problemHtml(error);
@@ -72,11 +94,14 @@ $("show-register").onclick = () => { $("auth-result").innerHTML = ""; showAuth("
 $("show-login").onclick = () => { $("auth-result").innerHTML = ""; showAuth("login"); };
 
 $("logout").onclick = async () => {
-    try { await call("POST", "/v1/auth/logout"); } catch { /* токен уже недійсний — однаково виходимо */ }
-    setToken(null);
-    session.set(TOKEN_KEY, null);
-    $("auth-result").innerHTML = "";
-    applyUser(null);
+    let message = "";
+    try {
+        await call("POST", "/v1/auth/logout");
+    } catch (error) {
+        // 401 — сесії вже немає; інакше сервер її не знищив, і вона діятиме до кінця строку
+        if (error.status !== 401) message = "Вихід виконано лише в браузері: сервер не підтвердив завершення сесії.";
+    }
+    endSession(message);
 };
 
 /** onChange(user | null) — після входу, виходу й відновлення сесії. */
@@ -88,9 +113,10 @@ export async function startAuth(onChange) {
     try {
         const {data} = await call("GET", "/v1/me");
         applyUser(data);
-    } catch {
-        setToken(null);
-        session.set(TOKEN_KEY, null);
+    } catch (error) {
+        if (error instanceof Problem && error.status === 401) return endSession();
+        setToken(null); // сесію не підтверджено: запити йдуть як від гостя, токен чекає перезавантаження сторінки
         applyUser(null);
+        $("auth-result").innerHTML = `${problemHtml(error)}<p class="hint">Перезавантажте сторінку, щоб відновити сесію.</p>`;
     }
 }

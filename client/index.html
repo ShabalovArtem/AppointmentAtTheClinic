@@ -81,6 +81,7 @@
                     <button data-pane="catalog" aria-selected="true">Лікарі</button>
                     <button data-pane="mine" data-role="patient">Мої записи</button>
                     <button data-pane="registry" data-role="staff">Реєстратура</button>
+                    <button data-pane="access">Доступ</button>
                     <button data-pane="labs">Лабораторні</button>
                 </div>
 
@@ -138,6 +139,35 @@
                     </div>
                 </section>
 
+                <section class="pane" id="access">
+                    <div class="card">
+                        <h2>Перевірка доступу (ЛР3)</h2>
+                        <p class="hint">Кнопки надсилають недозволені запити від імені поточного користувача; зелений статус — сервер відповів так, як має.
+                            Ідентифікатор чужого запису: увійдіть іншим пацієнтом, відкрийте «Мої записи», потім увійдіть знову — підставиться сам.</p>
+                        <div class="row">
+                            <label for="access-booking">чужий запис</label>
+                            <input id="access-booking" placeholder="bk-…" maxlength="128" style="flex:1">
+                        </div>
+                        <div class="row" id="access-actions">
+                            <button class="btn" data-scenario="foreign">Прочитати чужий запис</button>
+                            <button class="btn" data-scenario="missing">Прочитати відсутній</button>
+                            <button class="btn" data-scenario="fields">Змінити власника й стан</button>
+                            <button class="btn" data-scenario="staff">Закрити день</button>
+                            <button class="btn" data-scenario="guest">Записи без входу</button>
+                            <button class="btn" data-scenario="header">X-User-Id без токена</button>
+                        </div>
+                        <p class="hint" id="access-hint" role="status"></p>
+                        <div class="table-wrap">
+                            <table>
+                                <thead><tr><th>спроба</th><th>хто</th><th>статус</th><th>відповідь</th></tr></thead>
+                                <tbody id="access-results"><tr class="empty"><td colspan="4">—</td></tr></tbody>
+                            </table>
+                        </div>
+                        <p class="hint">Запит зі стороннього Origin: <a href="http://localhost:8082" target="_blank" rel="noopener">http://localhost:8082</a>
+                            (<code>python -m http.server 8082 --bind 127.0.0.1 --directory web/tools/evil-origin</code>).</p>
+                    </div>
+                </section>
+
                 <section class="pane" id="labs">
                     <div class="card">
                         <h2>Лабораторні роботи Web</h2>
@@ -146,7 +176,7 @@
                             <tbody>
                             <tr><td>ЛР1</td><td>каталог, запис (утримання слотів), мої записи з курсором, Problem Details</td><td><span class="badge ok">готово</span></td></tr>
                             <tr><td>ЛР2</td><td>інваріант за одночасних записів (20 пацієнтів на останній слот), Idempotency-Key, повтори з тим самим ключем і «результат невідомий», ліміт частоти, If-Match, повторне скасування</td><td><span class="badge ok">готово</span></td></tr>
-                            <tr><td>ЛР3</td><td>реєстрація й вхід пацієнта, вхід реєстратора, закриття дня лікаря — <b>готово</b>; CORS/Origin, обмеження спроб входу — далі</td><td><span class="badge processing">частково</span></td></tr>
+                            <tr><td>ЛР3</td><td>вхід і вихід, доступ лише до власних записів, функції реєстратора, відмова запитам зі стороннього Origin, обмеження спроб входу; сценарії — вкладка «Доступ»</td><td><span class="badge ok">готово</span></td></tr>
                             <tr><td>ЛР4</td><td>перевірка поліса у страховій (довга операція, outbox, Kafka)</td><td><span class="badge">далі</span></td></tr>
                             <tr><td>ЛР5</td><td>сповіщення наживо через WebSocket</td><td><span class="badge">далі</span></td></tr>
                             <tr><td>ЛР6</td><td>типи прийому (огляд — 2 слоти), поступове оновлення</td><td><span class="badge">далі</span></td></tr>

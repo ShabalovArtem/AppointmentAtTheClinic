@@ -17,13 +17,14 @@ export function createClient({base, authHeaders}) {
 
     async function call(method, path, {body, idempotencyKey, headers = {}} = {}) {
         const started = performance.now();
+        const auth = authHeaders();
         let reply;
         try {
             reply = await fetch(base + path, {
                 method,
                 headers: {
                     ...(body !== undefined ? {"Content-Type": "application/json"} : {}),
-                    ...authHeaders(),
+                    ...auth,
                     ...(idempotencyKey ? {"Idempotency-Key": idempotencyKey} : {}),
                     ...headers,
                 },
@@ -37,7 +38,7 @@ export function createClient({base, authHeaders}) {
         const type = reply.headers.get("content-type") ?? "";
         const data = type.includes("json") ? await reply.json() : await reply.text();
         const info = {
-            method, path, status: reply.status, ms: performance.now() - started,
+            method, path, auth, status: reply.status, ms: performance.now() - started,
             instance: reply.headers.get("x-instance"), requestId: reply.headers.get("x-request-id"),
             problem: reply.ok ? null : (typeof data === "object" ? data : {title: data}),
         };
@@ -52,7 +53,7 @@ export function createClient({base, authHeaders}) {
 
     return {
         call,
-        /** fn({method, path, status, instance, requestId, ms, problem}) після кожного call. */
+        /** fn({method, path, auth, status, instance, requestId, ms, problem}) після кожного call. */
         onCall: (fn) => observers.push(fn),
     };
 }
