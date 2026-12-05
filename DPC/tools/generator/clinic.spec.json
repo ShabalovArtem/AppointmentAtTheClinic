@@ -1,0 +1,33 @@
+{
+  "seed": 2026,
+  "reference": {
+    "name": "doctors",
+    "rows": 200,
+    "key": "doctor_id",
+    "key_prefix": "doc-",
+    "key_width": 4,
+    "hot_key": "doc-1",
+    "columns": {
+      "specialty": {
+        "kind": "choice",
+        "values": ["терапевт", "кардіолог", "педіатр", "невролог", "хірург", "офтальмолог", "дерматолог", "ендокринолог"]
+      },
+      "branch": {
+        "kind": "choice",
+        "values": ["central", "podil", "obolon", "darnytsia"]
+      }
+    }
+  },
+  "facts": {
+    "name": "visits",
+    "rows": 100000,
+    "columns": {
+      "visit_id": {"kind": "seq", "prefix": "v", "width": 9},
+      "doctor_id": {"kind": "ref", "table": "doctors", "hot_share": 0.35},
+      "patient_id": {"kind": "custom", "function": "patient_id"},
+      "day": {"kind": "date", "from": "2025-01-06", "days": 364},
+      "came": {"kind": "custom", "function": "came"},
+      "late_min": {"kind": "custom", "function": "late_min"}
+    }
+  }
+}

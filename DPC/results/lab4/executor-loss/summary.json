@@ -1,0 +1,149 @@
+{
+  "passed": 3,
+  "total": 3,
+  "runs": [
+    {
+      "phase": "map",
+      "ok": true,
+      "run": "20261202-171524-763f48",
+      "killed": {
+        "app": "app-20261202171527-0037",
+        "phase": "map",
+        "active_stages": [
+          {
+            "stage": 2,
+            "tasks": 5,
+            "complete": 0,
+            "running": 5
+          }
+        ]
+      },
+      "state": "done",
+      "seconds": 8.61,
+      "equals_reference": true,
+      "compare": {
+        "ok": true,
+        "groups_report": 1400,
+        "groups_reference": 1400,
+        "missing_in_report": [],
+        "extra_in_report": [],
+        "exact_mismatches": 0,
+        "tolerance_mismatches": 0,
+        "max_abs_diff": {
+          "no_show_share": 0.0,
+          "avg_late_min": 0.0
+        },
+        "examples": [],
+        "visits_total": 10000000
+      },
+      "events": {
+        "executors_added": 3,
+        "executors_removed": [
+          {
+            "executor": "0",
+            "reason": "Command exited with code 137"
+          }
+        ],
+        "failed_tasks": {
+          "stage 2: Resubmitted": 2,
+          "stage 2: ExecutorLostFailure": 1,
+          "stage 3: ExecutorLostFailure": 1
+        },
+        "stage_resubmissions": {},
+        "stages_submitted": 5
+      }
+    },
+    {
+      "phase": "after-map",
+      "ok": true,
+      "run": "20261202-171547-7546ed",
+      "killed": {
+        "app": "app-20261202171551-0038",
+        "phase": "after-map",
+        "active_stages": []
+      },
+      "state": "done",
+      "seconds": 8.95,
+      "equals_reference": true,
+      "compare": {
+        "ok": true,
+        "groups_report": 1400,
+        "groups_reference": 1400,
+        "missing_in_report": [],
+        "extra_in_report": [],
+        "exact_mismatches": 0,
+        "tolerance_mismatches": 0,
+        "max_abs_diff": {
+          "no_show_share": 0.0,
+          "avg_late_min": 0.0
+        },
+        "examples": [],
+        "visits_total": 10000000
+      },
+      "events": {
+        "executors_added": 3,
+        "executors_removed": [
+          {
+            "executor": "0",
+            "reason": "Command exited with code 137"
+          }
+        ],
+        "failed_tasks": {},
+        "stage_resubmissions": {},
+        "stages_submitted": 6
+      }
+    },
+    {
+      "phase": "reduce",
+      "ok": true,
+      "run": "20261202-171611-df049e",
+      "killed": {
+        "app": "app-20261202171615-0039",
+        "phase": "reduce",
+        "active_stages": [
+          {
+            "stage": 6,
+            "tasks": 13,
+            "complete": 0,
+            "running": 5
+          }
+        ]
+      },
+      "state": "done",
+      "seconds": 9.35,
+      "equals_reference": true,
+      "compare": {
+        "ok": true,
+        "groups_report": 1400,
+        "groups_reference": 1400,
+        "missing_in_report": [],
+        "extra_in_report": [],
+        "exact_mismatches": 0,
+        "tolerance_mismatches": 0,
+        "max_abs_diff": {
+          "no_show_share": 0.0,
+          "avg_late_min": 0.0
+        },
+        "examples": [],
+        "visits_total": 10000000
+      },
+      "events": {
+        "executors_added": 3,
+        "executors_removed": [
+          {
+            "executor": "0",
+            "reason": "Command exited with code 137"
+          }
+        ],
+        "failed_tasks": {
+          "stage 6: ExecutorLostFailure": 2,
+          "stage 6: FetchFailed": 4
+        },
+        "stage_resubmissions": {
+          "6": 1
+        },
+        "stages_submitted": 6
+      }
+    }
+  ]
+}

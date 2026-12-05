@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import lab2common as c  # noqa: E402
+import frontend.web.experiments.lab2.lab2common as c  # noqa: E402
 
 QUERY = """EXPLAIN (ANALYZE, BUFFERS)
 SELECT b.id, b.channel, b.patient_id, b.doctor_day_id, b.slots, b.visit_reason, b.status, b.version,

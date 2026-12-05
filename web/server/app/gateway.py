@@ -15,7 +15,14 @@ from contextlib import asynccontextmanager
 from aiokafka.structs import ConsumerRecord
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from . import broker, config, db, metrics, middleware, problems, service, telemetry
+from . import telemetry
+from . import broker
+from . import config
+from . import db
+from . import metrics
+from . import middleware
+from . import problems
+from . import service
 from .jsonlog import log
 
 

@@ -515,20 +515,62 @@ paths:
   /v1/reports/main/refresh:
     post:
       operationId: refreshReport
-      summary: Запустити звіт Spark (через запускач задач)
+      summary: Запустити звіт Spark (ЛР4, О4.2)
+      description: |
+        Звіт - частка неявок за лікарями й днями тижня: історія візитів (Parquet) з'єднується з довідником
+        лікарів і групується за (doctor_id, specialty, weekday). Задача виконується в Spark через запускач;
+        результат публікується атомарно (новий каталог і заміна вказівника). Паралельно, якщо потрібно,
+        перераховується еталон того самого набору. Тіло необов'язкове: без нього - набір `small`, типові параметри.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportRefresh"
+            example:
+              dataset: small
       responses:
         "202":
-          description: Звіт запущено
+          description: Звіт запущено; стан - GET /v1/reports/main
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 type: object
+                properties:
+                  run:
+                    type: string
+                  state:
+                    type: string
+                    enum:
+                      - running
+                  dataset:
+                    type: string
+                  dataset_id:
+                    type: string
+                  params:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/reports/main:
     get:
       operationId: getReport
-      summary: Опублікований звіт
+      summary: Стан останнього запуску й опублікований звіт
+      description: |
+        `state` - стан останнього запуску (`running`, `done`, `failed`). `rows` - останній опублікований звіт:
+        під час оновлення це ще попередній звіт. Порядок рядків не визначено, порівнюйте за ключем
+        (doctor_id, weekday).
       responses:
         "200":
           description: Звіт
@@ -536,12 +578,48 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  state:
+                    type: string
+                    enum:
+                      - running
+                      - done
+                      - failed
+                  job:
+                    type:
+                      - object
+                      - "null"
+                  published:
+                    type:
+                      - object
+                      - "null"
+                    description: run, dataset, dataset_id, params, seconds, generated_at, groups
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportRow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/reports/main/reference:
     get:
       operationId: getReportReference
-      summary: Незалежний еталон звіту
+      summary: Незалежний еталон звіту (О4.3)
+      description: |
+        Обчислюється без Spark (Python і pyarrow лише для читання Parquet) на тому самому наборі. Лічильники й
+        суми мають збігатися зі звітом точно; `no_show_share` і `avg_late_min` - з абсолютним допуском 1e-9.
+        Якщо еталону для поточного набору ще немає, його запущено й відповідь - 503 з Retry-After.
+      parameters:
+        - name: dataset
+          in: query
+          required: false
+          description: Набір; типово - набір опублікованого звіту, інакше `small`
+          schema:
+            type: string
+            pattern: "^[a-z0-9-]{1,32}$"
       responses:
         "200":
           description: Еталон
@@ -549,6 +627,26 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  dataset:
+                    type: string
+                  dataset_id:
+                    type: string
+                  engine:
+                    type: string
+                  stats:
+                    type: object
+                    description: rows, hot_key, hot_rows, hot_share - виміряна частка гарячого ключа
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportRow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/panel:
     get:
@@ -611,6 +709,77 @@ components:
       type: http
       scheme: bearer
   schemas:
+    ReportRefresh:
+      type: object
+      additionalProperties: false
+      properties:
+        dataset:
+          type: string
+          pattern: "^[a-z0-9-]{1,32}$"
+          default: small
+          description: Набір /data/clinic/<dataset> (small - 10^5 рядків; великий створює дослід О4.1)
+        join:
+          type: string
+          enum:
+            - auto
+            - broadcast
+            - shuffle
+          default: auto
+          description: Д4.2 - розсилання довідника чи з'єднання з перетасуванням
+        skew:
+          type: string
+          enum:
+            - none
+            - aqe
+            - salt
+          default: none
+          description: О4.4, Д4.1 - спосіб зменшення перекосу
+        salt_buckets:
+          type: integer
+          minimum: 2
+          maximum: 64
+          default: 8
+        partitions:
+          type: integer
+          minimum: 1
+          maximum: 2000
+          default: 64
+          description: spark.sql.shuffle.partitions
+        split_size:
+          type: string
+          pattern: "^[1-9][0-9]{0,4}[kmg]$"
+          default: 8m
+          description: Розмір частини AQE і поріг перекошеної частини
+    ReportRow:
+      type: object
+      properties:
+        doctor_id:
+          type: string
+          example: doc-1
+        specialty:
+          type: string
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+          description: ISO, 1 - понеділок
+        visits:
+          type: integer
+        no_shows:
+          type: integer
+        attended:
+          type: integer
+        late_sum:
+          type: integer
+          description: Сума запізнень, хв
+        no_show_share:
+          type: number
+          description: no_shows / visits
+        avg_late_min:
+          type:
+            - number
+            - "null"
+          description: late_sum / attended
     Problem:
       type: object
       required:
@@ -835,6 +1004,16 @@ components:
             $ref: "#/components/schemas/Problem"
     ShuttingDown:
       description: Сервіс завершує роботу й нових запитів не приймає
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unavailable:
+      description: Залежність недоступна або результат ще обчислюється; повторіть після Retry-After
       headers:
         Retry-After:
           schema:

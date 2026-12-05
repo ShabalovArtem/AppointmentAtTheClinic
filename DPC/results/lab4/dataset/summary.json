@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "datasets": {
+    "small": {
+      "rows": 100000,
+      "bytes": 1409493,
+      "mb": 1.3,
+      "files": 1,
+      "seed": 2026,
+      "doctors": 200,
+      "hot_key": "doc-1",
+      "hot_share_spec": 0.35,
+      "hot_share_measured": 0.35103,
+      "generate_s": 2.6,
+      "reference_s": 0.52,
+      "command": "python /generator/dataset.py small --rows 100000",
+      "checksum": "e465e939572f56ef",
+      "regenerated_checksum": "e465e939572f56ef",
+      "reproducible": true
+    },
+    "big": {
+      "rows": 10000000,
+      "bytes": 121907006,
+      "mb": 116.3,
+      "files": 49,
+      "seed": 2026,
+      "doctors": 200,
+      "hot_key": "doc-1",
+      "hot_share_spec": 0.35,
+      "hot_share_measured": 0.349795,
+      "generate_s": 9.0,
+      "reference_s": 20.63,
+      "command": "python /generator/dataset.py big --rows 10000000",
+      "checksum": "7c773bfd9242081a",
+      "regenerated_checksum": "7c773bfd9242081a",
+      "reproducible": true
+    }
+  }
+}

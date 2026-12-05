@@ -164,7 +164,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="web/results/lab3/client-access")
     a = ap.parse_args()
-    serve(8081, "client")
+    serve(8081, "frontend")
     serve(8082, "web/tools/evil-origin")
     c.wait_ready()
     c.reset_day(DAY)

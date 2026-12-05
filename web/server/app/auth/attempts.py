@@ -14,7 +14,8 @@ import hashlib
 from fastapi import Request
 from redis.exceptions import RedisError
 
-from .. import cache, config
+from .. import config
+from .. import cache
 from ..jsonlog import log
 from ..problems import Problem
 

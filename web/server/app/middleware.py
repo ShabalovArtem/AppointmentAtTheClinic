@@ -12,7 +12,9 @@ import uuid
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import RequestResponseEndpoint
 
-from . import config, metrics, problems
+from . import problems
+from . import config
+from . import metrics
 from .jsonlog import log
 
 _SANE_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")

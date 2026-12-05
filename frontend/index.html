@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Єдиний клієнт проєкту C02 (Web і DPC). Запуск поза Compose з кореня проєкту:
-     python -m http.server 8081 --bind 127.0.0.1 --directory client  ->  http://localhost:8081 -->
+     python -m http.server 8081 --bind 127.0.0.1 --directory frontend  ->  http://localhost:8081 -->
 <html lang="uk">
 <head>
     <meta charset="utf-8">
@@ -402,7 +402,6 @@ python DPC/experiments/lab3/fault.py</pre>
                 <b>Пакетний звіт у Spark.</b> Частка неявок за лікарями й днями тижня; гарячий ключ — популярний лікар (35 % рядків).
                 Звіт порівнюється з незалежним еталоном за ключами.
             </p>
-            <div class="planned">Задача Spark і маршрути звіту ще не реалізовані.</div>
             <div class="grid">
                 <div class="card">
                     <h2>Звіт: неявки за лікарями й днями тижня</h2>
@@ -416,8 +415,8 @@ python DPC/experiments/lab3/fault.py</pre>
                 <div class="card">
                     <h2>Звіт</h2>
                     <div class="table-wrap"><table>
-                        <thead><tr><th>лікар</th><th>день тижня</th><th class="num">візитів</th><th class="num">неявок</th><th class="num">частка</th></tr></thead>
-                        <tbody id="l4-rows"><tr class="empty"><td colspan="5">—</td></tr></tbody>
+                        <thead><tr><th>лікар</th><th>день тижня</th><th class="num">візитів</th><th class="num">неявок</th><th class="num">частка</th><th class="num">запізнення, хв</th></tr></thead>
+                        <tbody id="l4-rows"><tr class="empty"><td colspan="6">—</td></tr></tbody>
                     </table></div>
                 </div>
                 <div class="card">

@@ -8,7 +8,8 @@ import asyncio
 import psycopg
 from psycopg import sql
 
-from . import config, db
+from . import db
+from . import config
 from .jsonlog import log
 
 

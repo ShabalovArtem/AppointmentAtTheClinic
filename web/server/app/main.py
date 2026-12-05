@@ -17,7 +17,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import auth, cache, cleanup, clinic, config, db, metrics, middleware, origin_guard, problems, resilience, service, telemetry
+from . import auth
+from . import cache
+from . import cleanup
+from . import clinic
+from . import config
+from . import db
+from . import metrics
+from . import middleware
+from . import origin_guard
+from . import problems
+from . import resilience
+from . import service
+from . import telemetry
 from .jsonlog import log
 
 

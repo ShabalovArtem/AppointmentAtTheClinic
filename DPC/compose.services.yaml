@@ -52,12 +52,11 @@ x-spark: &spark
     DATABASE_URL: postgresql://app:app@postgres:5432/app
     KAFKA_BOOTSTRAP: kafka:9092
     EVENTS_TOPIC: ${EVENTS_TOPIC:-events}
-    SPARK_AQE: ${SPARK_AQE:-on}
-    BROADCAST_THRESHOLD: ${BROADCAST_THRESHOLD:-10m}
     WATERMARK_MINUTES: ${WATERMARK_MINUTES:-10}
   volumes:
     - data:/data
     - ./spark/jobs:/jobs:ro
+    - ./tools/generator:/generator:ro  # lab 4: the history generator (dataset.py)
     - ./configs/spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
   restart: unless-stopped
 
@@ -167,6 +166,13 @@ services:
       - "${SPARK_MASTER_UI_PORT:-8280}:8080"
   spark-worker-1: *spark-worker
   spark-worker-2: *spark-worker
+  spark-data:  # lab 4 (O4.2): the small reproducible dataset /data/clinic/small, once
+    <<: *spark
+    command:
+      - "python"
+      - "/generator/dataset.py"
+      - "small"
+    restart: "no"
   spark-runner:
     <<: *spark
     command:
@@ -175,7 +181,10 @@ services:
     ports:
       - "${SPARK_JOB_UI_PORT:-4040}:4040"
     depends_on:
-      - spark-master
+      spark-master:
+        condition: service_started
+      spark-data:
+        condition: service_completed_successfully
   spark-history:
     <<: *spark
     command:

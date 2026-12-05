@@ -1,0 +1,135 @@
+{
+  "passed": 5,
+  "total": 5,
+  "dataset": {
+    "id": "small-20261202-165700-b93b46",
+    "name": "small",
+    "seed": 2026,
+    "rows": 100000,
+    "doctors": 200,
+    "hot_key": "doc-1",
+    "hot_share": 0.351,
+    "bytes": 1409493,
+    "files": 1,
+    "generate_s": 2.6,
+    "command": "python /generator/dataset.py small --rows 100000"
+  },
+  "checks": [
+    {
+      "check": "без токена 401; неправильне тіло 400; невідомий набір 404",
+      "ok": true,
+      "evidence": {
+        "no_token": 401,
+        "bad_body": [
+          400,
+          "https://example.edu/problems/invalid-request"
+        ],
+        "no_dataset": [
+          404,
+          "https://example.edu/problems/dataset-not-found"
+        ]
+      }
+    },
+    {
+      "check": "refresh - 202 і run; повторний під час виконання - 409",
+      "ok": true,
+      "evidence": {
+        "first": [
+          202,
+          {
+            "run": "20261202-170315-ce0b6c",
+            "state": "running",
+            "dataset": "small",
+            "dataset_id": "small-20261202-165700-b93b46",
+            "params": {
+              "join": "auto",
+              "skew": "none",
+              "salt_buckets": 8,
+              "partitions": 64,
+              "split_size": "8m"
+            }
+          }
+        ],
+        "second": [
+          409,
+          "https://example.edu/problems/report-running"
+        ]
+      }
+    },
+    {
+      "check": "звіт = еталон за ключами (лічильники й суми точно, частки ±1e-9), сума visits = рядкам набору",
+      "ok": true,
+      "evidence": {
+        "published": {
+          "run": "20261202-170315-ce0b6c",
+          "app_id": "app-20261202170318-0009",
+          "dataset": "small",
+          "dataset_id": "small-20261202-165700-b93b46",
+          "params": {
+            "join": "auto",
+            "skew": "none",
+            "salt_buckets": 8,
+            "partitions": 64,
+            "split_size": "8m"
+          },
+          "seconds": 3.42,
+          "generated_at": "2026-12-02T17:03:28.720Z",
+          "groups": 1400
+        },
+        "compare": {
+          "ok": true,
+          "groups_report": 1400,
+          "groups_reference": 1400,
+          "missing_in_report": [],
+          "extra_in_report": [],
+          "exact_mismatches": 0,
+          "tolerance_mismatches": 0,
+          "max_abs_diff": {
+            "no_show_share": 0.0,
+            "avg_late_min": 0.0
+          },
+          "examples": [],
+          "visits_total": 100000
+        },
+        "reference_seconds": 0.52,
+        "reference_stats": {
+          "rows": 100000,
+          "unmatched_rows": 0,
+          "doctors": 200,
+          "hot_key": "doc-1",
+          "hot_rows": 35103,
+          "hot_share": 0.35103
+        }
+      }
+    },
+    {
+      "check": "Д4.3: кожне читання - цілий старий або цілий новий звіт, після нового старий не повертається",
+      "ok": true,
+      "evidence": {
+        "reads": 29,
+        "reads_old": 28,
+        "reads_new": 1,
+        "reads_new_while_running": 0,
+        "partial_reads": 0,
+        "old": "20261202-170315-ce0b6c",
+        "new": "20261202-170329-dbe926"
+      }
+    },
+    {
+      "check": "broadcast і shuffle: обидва = еталону, оператори BroadcastHashJoin і SortMergeJoin",
+      "ok": true,
+      "evidence": {
+        "broadcast": {
+          "compare_ok": true,
+          "seconds": 3.25,
+          "join_operator": "BroadcastHashJoin"
+        },
+        "shuffle": {
+          "compare_ok": true,
+          "seconds": 3.42,
+          "join_operator": "SortMergeJoin"
+        }
+      }
+    }
+  ]
+}

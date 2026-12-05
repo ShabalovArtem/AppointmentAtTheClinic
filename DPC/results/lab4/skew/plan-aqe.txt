@@ -1,0 +1,230 @@
+== Physical Plan ==
+AdaptiveSparkPlan (41)
++- == Final Plan ==
+   ResultQueryStage (26), Statistics(sizeInBytes=8.0 EiB)
+   +- Execute InsertIntoHadoopFsRelationCommand (25)
+      +- WriteFiles (24)
+         +- * Project (23)
+            +- * HashAggregate (22)
+               +- AQEShuffleRead (21), coalesced
+                  +- ShuffleQueryStage (20), Statistics(sizeInBytes=135.5 KiB, rowCount=1.51E+3)
+                     +- Exchange (19)
+                        +- * HashAggregate (18)
+                           +- * Project (17)
+                              +- * SortMergeJoin(skew=true) Inner (16)
+                                 :- * Sort (8)
+                                 :  +- AQEShuffleRead (7), coalesced and skewed
+                                 :     +- ShuffleQueryStage (6), Statistics(sizeInBytes=457.8 MiB, rowCount=1.00E+7)
+                                 :        +- Exchange (5)
+                                 :           +- * Project (4)
+                                 :              +- * Filter (3)
+                                 :                 +- * ColumnarToRow (2)
+                                 :                    +- Scan parquet  (1)
+                                 +- * Sort (15)
+                                    +- AQEShuffleRead (14), coalesced
+                                       +- ShuffleQueryStage (13), Statistics(sizeInBytes=10.2 KiB, rowCount=200)
+                                          +- Exchange (12)
+                                             +- * Filter (11)
+                                                +- * ColumnarToRow (10)
+                                                   +- Scan parquet  (9)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (40)
+   +- WriteFiles (39)
+      +- Project (38)
+         +- HashAggregate (37)
+            +- HashAggregate (36)
+               +- Project (35)
+                  +- SortMergeJoin Inner (34)
+                     :- Sort (30)
+                     :  +- Exchange (29)
+                     :     +- Project (28)
+                     :        +- Filter (27)
+                     :           +- Scan parquet  (1)
+                     +- Sort (33)
+                        +- Exchange (32)
+                           +- Filter (31)
+                              +- Scan parquet  (9)
+
+
+(1) Scan parquet 
+Output [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Batched: true
+Location: InMemoryFileIndex [file:/data/clinic/big/visits]
+PushedFilters: [IsNotNull(doctor_id)]
+ReadSchema: struct<doctor_id:string,day:date,came:boolean,late_min:bigint>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(3) Filter [codegen id : 1]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Condition : isnotnull(doctor_id#1)
+
+(4) Project [codegen id : 1]
+Output [4]: [doctor_id#1, (weekday(day#3) + 1) AS weekday#9, came#4, late_min#5L]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(5) Exchange
+Input [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: hashpartitioning(doctor_id#1, 64), ENSURE_REQUIREMENTS, [plan_id=128]
+
+(6) ShuffleQueryStage
+Output [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: 0
+
+(7) AQEShuffleRead
+Input [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: coalesced and skewed
+
+(8) Sort [codegen id : 3]
+Input [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: [doctor_id#1 ASC NULLS FIRST], false, 0
+
+(9) Scan parquet 
+Output [2]: [doctor_id#6, specialty#7]
+Batched: true
+Location: InMemoryFileIndex [file:/data/clinic/big/doctors]
+PushedFilters: [IsNotNull(doctor_id)]
+ReadSchema: struct<doctor_id:string,specialty:string>
+
+(10) ColumnarToRow [codegen id : 2]
+Input [2]: [doctor_id#6, specialty#7]
+
+(11) Filter [codegen id : 2]
+Input [2]: [doctor_id#6, specialty#7]
+Condition : isnotnull(doctor_id#6)
+
+(12) Exchange
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: hashpartitioning(doctor_id#6, 64), ENSURE_REQUIREMENTS, [plan_id=152]
+
+(13) ShuffleQueryStage
+Output [2]: [doctor_id#6, specialty#7]
+Arguments: 1
+
+(14) AQEShuffleRead
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: coalesced
+
+(15) Sort [codegen id : 4]
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: [doctor_id#6 ASC NULLS FIRST], false, 0
+
+(16) SortMergeJoin(skew=true) [codegen id : 5]
+Left keys [1]: [doctor_id#1]
+Right keys [1]: [doctor_id#6]
+Join type: Inner
+Join condition: None
+
+(17) Project [codegen id : 5]
+Output [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Input [6]: [doctor_id#1, weekday#9, came#4, late_min#5L, doctor_id#6, specialty#7]
+
+(18) HashAggregate [codegen id : 5]
+Input [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [partial_count(1), partial_count(CASE WHEN NOT came#4 THEN 1 END), partial_count(CASE WHEN came#4 THEN 1 END), partial_sum(late_min#5L)]
+Aggregate Attributes [4]: [count#28L, count#29L, count#30L, sum#31L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+
+(19) Exchange
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: hashpartitioning(doctor_id#1, specialty#7, weekday#9, 64), ENSURE_REQUIREMENTS, [plan_id=298]
+
+(20) ShuffleQueryStage
+Output [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: 2
+
+(21) AQEShuffleRead
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: coalesced
+
+(22) HashAggregate [codegen id : 6]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [count(1), count(CASE WHEN NOT came#4 THEN 1 END), count(CASE WHEN came#4 THEN 1 END), sum(late_min#5L)]
+Aggregate Attributes [4]: [count(1)#22L, count(CASE WHEN NOT came#4 THEN 1 END)#23L, count(CASE WHEN came#4 THEN 1 END)#24L, sum(late_min#5L)#25L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count(1)#22L AS visits#12L, count(CASE WHEN NOT came#4 THEN 1 END)#23L AS no_shows#13L, count(CASE WHEN came#4 THEN 1 END)#24L AS attended#14L, coalesce(sum(late_min#5L)#25L, 0) AS late_sum#15L]
+
+(23) Project [codegen id : 6]
+Output [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, (cast(no_shows#13L as double) / cast(visits#12L as double)) AS no_show_share#26, CASE WHEN (attended#14L > 0) THEN (cast(late_sum#15L as double) / cast(attended#14L as double)) END AS avg_late_min#27]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L]
+
+(24) WriteFiles
+Input [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, no_show_share#26, avg_late_min#27]
+
+(25) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/main/runs/20261202-170742-09a11a/rows, false, JSON, [path=/data/reports/main/runs/20261202-170742-09a11a/rows], ErrorIfExists, [doctor_id, specialty, weekday, visits, no_shows, attended, late_sum, no_show_share, avg_late_min]
+
+(26) ResultQueryStage
+Output: []
+Arguments: 3
+
+(27) Filter
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Condition : isnotnull(doctor_id#1)
+
+(28) Project
+Output [4]: [doctor_id#1, (weekday(day#3) + 1) AS weekday#9, came#4, late_min#5L]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(29) Exchange
+Input [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: hashpartitioning(doctor_id#1, 64), ENSURE_REQUIREMENTS, [plan_id=101]
+
+(30) Sort
+Input [4]: [doctor_id#1, weekday#9, came#4, late_min#5L]
+Arguments: [doctor_id#1 ASC NULLS FIRST], false, 0
+
+(31) Filter
+Input [2]: [doctor_id#6, specialty#7]
+Condition : isnotnull(doctor_id#6)
+
+(32) Exchange
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: hashpartitioning(doctor_id#6, 64), ENSURE_REQUIREMENTS, [plan_id=102]
+
+(33) Sort
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: [doctor_id#6 ASC NULLS FIRST], false, 0
+
+(34) SortMergeJoin
+Left keys [1]: [doctor_id#1]
+Right keys [1]: [doctor_id#6]
+Join type: Inner
+Join condition: None
+
+(35) Project
+Output [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Input [6]: [doctor_id#1, weekday#9, came#4, late_min#5L, doctor_id#6, specialty#7]
+
+(36) HashAggregate
+Input [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [partial_count(1), partial_count(CASE WHEN NOT came#4 THEN 1 END), partial_count(CASE WHEN came#4 THEN 1 END), partial_sum(late_min#5L)]
+Aggregate Attributes [4]: [count#28L, count#29L, count#30L, sum#31L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+
+(37) HashAggregate
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [count(1), count(CASE WHEN NOT came#4 THEN 1 END), count(CASE WHEN came#4 THEN 1 END), sum(late_min#5L)]
+Aggregate Attributes [4]: [count(1)#22L, count(CASE WHEN NOT came#4 THEN 1 END)#23L, count(CASE WHEN came#4 THEN 1 END)#24L, sum(late_min#5L)#25L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count(1)#22L AS visits#12L, count(CASE WHEN NOT came#4 THEN 1 END)#23L AS no_shows#13L, count(CASE WHEN came#4 THEN 1 END)#24L AS attended#14L, coalesce(sum(late_min#5L)#25L, 0) AS late_sum#15L]
+
+(38) Project
+Output [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, (cast(no_shows#13L as double) / cast(visits#12L as double)) AS no_show_share#26, CASE WHEN (attended#14L > 0) THEN (cast(late_sum#15L as double) / cast(attended#14L as double)) END AS avg_late_min#27]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L]
+
+(39) WriteFiles
+Input [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, no_show_share#26, avg_late_min#27]
+
+(40) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/main/runs/20261202-170742-09a11a/rows, false, JSON, [path=/data/reports/main/runs/20261202-170742-09a11a/rows], ErrorIfExists, [doctor_id, specialty, weekday, visits, no_shows, attended, late_sum, no_show_share, avg_late_min]
+
+(41) AdaptiveSparkPlan
+Output: []
+Arguments: isFinalPlan=true
+

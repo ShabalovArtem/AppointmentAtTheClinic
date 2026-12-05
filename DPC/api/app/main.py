@@ -7,7 +7,7 @@ Where each lab plugs in (item numbers of the guide):
   TODO (O2.1-O2.4, D2.5, D2.6)  POST /v1/compute and its state, the parallel computation, cancel
   TODO (O3.1-O3.4, D3.3, D3.4)  Ray tasks (this image also runs ray-head and ray-worker), the effect
                     table and fault("after_effect_before_ack")
-  TODO (O4.2)       POST /v1/reports/main/refresh calls the given Spark runner (RUNNER_URL)
+  lab 4 (reports.py) POST /v1/reports/main/refresh calls the Spark runner (RUNNER_URL)
   TODO (O5.x)       GET /v1/panel, /v1/panel/batch: the windows written by your stream job
   TODO (O6.x)       GET /v1/coordinator, /v1/history; coordinators are separate processes
 Protect your /v1 routers with `dependencies=[Depends(auth.require_token)]`.
@@ -19,7 +19,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import booking, compute, config, db, middleware, problems, receiver, service
+from . import booking, compute, config, db, middleware, problems, receiver, reports, service
 from .jsonlog import log
 
 
@@ -50,3 +50,4 @@ app.include_router(service.router)
 app.include_router(booking.router)  # C02, lab 1
 app.include_router(compute.router)  # lab 2: parallel integration, histogram, cancel
 app.include_router(receiver.router)  # lab 3: effect receiver for Ray tasks
+app.include_router(reports.router)  # lab 4: Spark report and its independent reference

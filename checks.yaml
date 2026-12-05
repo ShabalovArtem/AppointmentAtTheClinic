@@ -56,6 +56,12 @@ dpc:
     - Д2.6   # скасування розрахунку (compute.async_body нижче)
     - О3.2   # межа незавершених задач Ray (IN_FLIGHT_LIMIT)
     - Д3.4   # повільний приймач і зворотний тиск (RECEIVER_DELAY_MS)
+    - О4.1   # набори Parquet: small 10^5 і big 10^7 рядків, гарячий ключ doc-1
+    - О4.4   # план і перекіс: тіло refresh {"dataset": "big", "join": "shuffle", "skew": "none|aqe"}
+    - О4.5   # втрата виконавця Spark (spark-worker-1 нижче)
+    - Д4.1   # обидва способи: skew aqe і salt
+    - Д4.2   # join broadcast і shuffle
+    - Д4.3   # атомарна публікація: runs/<run>/ і вказівник CURRENT
   services:
     api: api
     spark-worker-1: spark-worker-1
@@ -85,6 +91,20 @@ dpc:
       async: true
   histogram:
     field: histogram
+  # lab 4: звіт порівнюється з еталоном за ключем; цілі поля точно, частки й середні - з допуском
+  report:
+    dataset: small
+    keys:
+      - doctor_id
+      - weekday
+    exact:
+      - visits
+      - no_shows
+      - attended
+      - late_sum
+    tolerance:
+      no_show_share: 1.0e-9
+      avg_late_min: 1.0e-9
 
 # Наскрізний сценарій: пацієнт записується через сайт (Web), кол-центр (DPC) намагається записати
 # того самого пацієнта до того самого лікаря на той самий день — спільне правило відхиляє другий

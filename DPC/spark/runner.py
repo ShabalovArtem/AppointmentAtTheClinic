@@ -1,6 +1,7 @@
 """spark-runner: starts your PySpark jobs on request of the api (standard library only).
 
-  POST /jobs          {"script": "report.py", "args": ["--partitions", "16"], "py_files": ["common.py"]}
+  POST /jobs          {"script": "report.py", "args": ["--partitions", "16"], "py_files": ["common.py"],
+                       "engine": "spark"}   engine "python" - plain `python script args` (no Spark, O4.3)
                       -> 202 {"run": ..., "state": "running", ...}; 409 if the same script is running
   GET  /jobs          all jobs of this process, newest first
   GET  /jobs/<run>    one job: state (running | done | failed), exit code, seconds, log tail
@@ -36,8 +37,8 @@ class BadRequest(Exception):
     pass
 
 
-def parse_request(raw: bytes) -> tuple[str, list[str], list[str]]:
-    """Body of POST /jobs -> (script, args, py_files); any other shape is a BadRequest (400)."""
+def parse_request(raw: bytes) -> tuple[str, list[str], list[str], str]:
+    """Body of POST /jobs -> (script, args, py_files, engine); any other shape is a BadRequest (400)."""
     try:
         body = json.loads(raw or b"{}")
     except ValueError as exc:
@@ -55,7 +56,11 @@ def parse_request(raw: bytes) -> tuple[str, list[str], list[str]]:
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise BadRequest(f"{name} must be a list of strings")
 
-    return script, lists["args"], lists["py_files"]
+    engine = body.get("engine", "spark")
+    if engine not in ("spark", "python"):
+        raise BadRequest("engine must be spark or python")
+
+    return script, lists["args"], lists["py_files"], engine
 
 
 class JobStore:
@@ -66,7 +71,7 @@ class JobStore:
         self._lock = threading.Lock()
         self._submit = submit or ["spark-submit"]
 
-    def start(self, script: str, args: list[str], py_files: list[str]) -> Job:
+    def start(self, script: str, args: list[str], py_files: list[str], engine: str = "spark") -> Job:
         for name in [script, *py_files]:
             if not _NAME.match(name) or not (JOBS_DIR / name).is_file():
                 raise BadRequest(f"no such job file in {JOBS_DIR}: {name}")
@@ -76,19 +81,13 @@ class JobStore:
         run = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
         conf = [part for item in EXTRA_CONF.split(",") if item for part in ("--conf", item)]
         shipped = ["--py-files", ",".join(str(JOBS_DIR / name) for name in py_files)] if py_files else []
-        command = [
-            *self._submit,
-            "--master",
-            MASTER,
-            *conf,
-            *shipped,
-            str(JOBS_DIR / script),
-            *(arg.replace("{run}", run) for arg in args),
-        ]
+        launcher = [*self._submit, "--master", MASTER, *conf, *shipped] if engine == "spark" else ["python"]
+        command = [*launcher, str(JOBS_DIR / script), *(arg.replace("{run}", run) for arg in args)]
 
         job: Job = {
             "run": run,
             "script": script,
+            "engine": engine,
             "args": args,
             "state": "running",
             "started": time.time(),

@@ -1,12 +1,12 @@
 """Усі підготовлені перевірки виконаних пунктів однією командою (методичка Web, розд. 1.8).
 
-Із кореня проєкту (стек запущено: docker compose up -d --build nginx api):
+Із кореня проєкту (стек запущено: docker compose up -d --build nginx api spark-runner spark-worker-1 spark-worker-2):
     python experiments/check_all.py --reset            # обидва курси
     python experiments/check_all.py --reset --only web # web | dpc | joint
 
 УВАГА: --reset скидає дані сайту (web/experiments/reset_web.sql) і тестові дні дослідів; без нього скрипт нічого
 не запускає. Результати пишуться у тимчасовий каталог, а не у web/results і DPC/results.
-Вимірювальні досліди (speedup, accuracy, backpressure, compare, explain) сюди не входять: це не перевірки «так/ні».
+Вимірювальні досліди (speedup, accuracy, backpressure, compare, explain, skew) сюди не входять: це не перевірки «так/ні».
 """
 
 import argparse
@@ -64,6 +64,9 @@ def steps(out: Path) -> list[Step]:
         Step("dpc", "Д2.5, Д2.6", [f"{DPC}/lab2/extras.py"]),
         Step("dpc", "О3.1, О3.4", [f"{DPC}/lab3/fault.py"]),
         Step("dpc", "О3.3", [f"{DPC}/lab3/receiver_check.py"]),
+        Step("dpc", "О4.2, О4.3, Д4.2, Д4.3", [f"{DPC}/lab4/report_check.py"]),
+        Step("dpc", "О4.1", [f"{DPC}/lab4/data_check.py"]),
+        Step("dpc", "О4.5", [f"{DPC}/lab4/executor_loss.py"]),
         Step("joint", "два канали на один день", ["experiments/joint/both_channels.py", *o("j")], [RESET_WEB, RESET_JOINT]),
     ]
 
@@ -104,7 +107,7 @@ def serve_client() -> subprocess.Popen | None:
         urllib.request.urlopen("http://localhost:8081", timeout=2).close()
         return None
     except OSError:
-        return subprocess.Popen([sys.executable, "-m", "http.server", "8081", "--bind", "127.0.0.1", "--directory", "client"],
+        return subprocess.Popen([sys.executable, "-m", "http.server", "8081", "--bind", "127.0.0.1", "--directory", "frontend"],
                                 cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

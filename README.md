@@ -8,7 +8,7 @@
 Пацієнти записуються до лікарів поліклініки на 15-хвилинні слоти - через сайт або телефоном через кол-центр.
 Обидва канали займають ті самі слоти. Головна складність - популярний лікар, до якого слоти розходяться за хвилини.
 
-**Стан проєкту:** виконано Web ЛР1-ЛР3 і DPC ЛР1-ЛР3. Решта робіт - заплановані.
+**Стан проєкту:** виконано Web ЛР1-ЛР3 і DPC ЛР1-ЛР4. Решта робіт - заплановані.
 
 ## 1. Курс і тема
 
@@ -88,6 +88,7 @@ stateDiagram-v2
 | `booking` | Запис на 1-2 слоти; канал `web` або `call-center` |
 | `booking_request` | Запит кол-центру в черзі DPC |
 | `app_user` | Пацієнт або реєстратор |
+| `visits`, `doctors` (Parquet, DPC ЛР4) | Історія візитів і довідник лікарів для пакетного звіту |
 
 - **Спільні ідентифікатори:** `doctor_day_id`, `patient_id`.
 - **Гроші:** цілі копійки (`price_minor`) і валюта (`UAH`). Вартість = ціна слоту × кількість слотів.
@@ -122,6 +123,9 @@ flowchart LR
     subgraph DPC
         api["api :8000<br/>черга на 50 запитів"]
         ray["Ray<br/>перевірка поліса"]
+        runner["spark-runner<br/>запускач задач"]
+        spark["Spark: master + 2 workers<br/>звіт ЛР4"]
+        data[("том /data<br/>Parquet, звіти")]
     end
 
     nginx -- "/v1/" --> appA & appB
@@ -131,9 +135,13 @@ flowchart LR
     ray -- "ефект" --> api
     appA & appB -- "take_slots()" --> pg[("PostgreSQL")]
     api -- "take_slots()" --> pg
+    api -- "refresh" --> runner
+    runner -- "spark-submit" --> spark
+    spark <--> data
+    api -- "читає звіт і еталон" --> data
 ```
 
-Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать до наступних робіт.
+Kafka, шлюзи WebSocket та etcd є в Compose і належать до наступних робіт.
 
 ### 3.1. Web
 
@@ -166,6 +174,14 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 У режимі `EXECUTION=local` (досліди ЛР1) замість Ray працюють 4 обробники `asyncio` всередині `api`. Типово
 `IN_FLIGHT_LIMIT` дорівнює `WORKERS`, тож в обох режимах одночасно обробляється не більше 4 запитів.
 
+Пакетний звіт (ЛР4):
+
+1. `POST /v1/reports/main/refresh` - `api` просить `spark-runner` запустити `report.py` і відповідає `202`.
+2. Координатор Spark (driver) працює в `spark-runner`, задачі виконують виконавці на `spark-worker-1` і `-2`.
+   Вони читають Parquet зі спільного тому `/data` і пишуть результат у новий каталог.
+3. Координатор атомарно замінює вказівник `CURRENT` на цей каталог; `GET /v1/reports/main` читає звіт за ним.
+4. Еталон рахує окрема задача `reference.py` без Spark: той самий запускач, звичайний процес Python.
+
 ### 3.3. Технології
 
 | Технологія | Призначення |
@@ -175,6 +191,8 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 | nginx | Балансування `least_conn` між `app-a` і `app-b` |
 | Redis | Спільні лічильники: частота запитів, спроби входу |
 | Ray | Розподілені задачі DPC |
+| Apache Spark 4.2 (PySpark), режим standalone | Пакетний звіт DPC: з'єднання й групування DataFrame, AQE |
+| Parquet, pyarrow | Історія для звіту; читання Parquet в еталоні без Spark |
 | Docker Compose | Запуск системи |
 
 ### 3.4. Розподіл відповідальності
@@ -209,7 +227,7 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 | `compose.yaml` | Спільний запуск обох частин |
 | `checks.yaml` | Налаштування засобу перевірки |
 | `migrations/` | Спільна схема бази й демодані |
-| `client/` | Єдиний клієнт: `src/core/` - спільне, `src/site/` - сайт, `src/callcenter/` - кол-центр |
+| `frontend/` | Фронтенд - єдиний клієнт: `src/core/` - спільне, `src/site/` - сайт, `src/callcenter/` - кол-центр |
 | `web/server/app/` | Сервер Web |
 | `web/openapi.yaml` | Контракт Web |
 | `web/experiments/`, `web/results/` | Досліди Web та їхні результати |
@@ -217,7 +235,10 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 | `DPC/api/app/` | Сервер DPC |
 | `DPC/openapi.yaml` | Контракт DPC |
 | `DPC/experiments/`, `DPC/results/` | Досліди DPC та їхні результати |
-| `DPC/spark/`, `DPC/coordinator/` | Заготовки наступних робіт DPC |
+| `DPC/spark/jobs/` | Задачі ЛР4: звіт Spark `report.py`, еталон `reference.py`; `stream.py` - заготовка ЛР5 |
+| `DPC/spark/runner.py` | Запускач задач Spark і Python за запитом `api` |
+| `DPC/tools/generator/` | Генератор історії: специфікація C02, власні стовпці, `dataset.py` |
+| `DPC/coordinator/` | Заготовка ЛР6 |
 | `DPC/configs/`, `DPC/tools/` | Налаштування сервісів і допоміжні засоби DPC |
 | `experiments/joint/` | Спільний дослід «Два канали на один день» |
 
@@ -251,10 +272,16 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
    docker compose up -d --build nginx api
    ```
 
+   Для DPC ЛР4 потрібен ще кластер Spark; малий набір `small` створить служба `spark-data`:
+
+   ```bash
+   docker compose up -d --build spark-runner spark-worker-1 spark-worker-2 spark-history
+   ```
+
 3. Запустити клієнт:
 
    ```bash
-   python -m http.server 8081 --bind 127.0.0.1 --directory client
+   python -m http.server 8081 --bind 127.0.0.1 --directory frontend
    ```
 
 ### 5.3. Адреси
@@ -268,6 +295,9 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 | API DPC (через nginx) | http://localhost:8080/dpc |
 | API DPC напряму | http://localhost:8000 |
 | PostgreSQL | `localhost:5432`, база `app`, `app` / `app` |
+| Spark master | http://localhost:8280 |
+| Координатор задачі Spark (лише під час виконання) | http://localhost:4040 |
+| Сервер історії Spark | http://localhost:18080 |
 
 ### 5.4. Облікові записи демоданих
 
@@ -309,6 +339,10 @@ Kafka, шлюзи WebSocket, Spark та etcd є в Compose і належать �
 | `RAY_TASK_MAX_RETRIES` | 3 | Повтори задачі після відмови виконавця |
 | `RECEIVER_DELAY_MS` | 0 | Пауза в приймачі ефектів |
 
+Режими звіту ЛР4 задаються не змінними середовища, а тілом `POST /v1/reports/main/refresh`, тож кожен запуск
+самодостатній: `dataset` (`small`), `join` (`auto` / `broadcast` / `shuffle`), `skew` (`none` / `aqe` / `salt`),
+`salt_buckets` (8), `partitions` (64), `split_size` (`8m`).
+
 Зміна режиму на прикладі DPC:
 
 ```bash
@@ -332,6 +366,7 @@ docker compose up -d api
 | Скидання бази | `docker compose down -v`, потім знову `up` |
 | Лише Web | `cd web && docker compose up -d --build nginx` |
 | Лише DPC | `cd DPC && docker compose up -d --build api` |
+| Великий набір ЛР4 (10⁷ рядків) | `docker compose exec spark-runner python /generator/dataset.py big --rows 10000000 --jobs 6` |
 
 Якщо DPC запущено окремо, у консолі браузера треба вказати його адресу:
 `localStorage.setItem("api.dpc", "http://localhost:8000")`.
@@ -355,7 +390,7 @@ python experiments/check_all.py --reset
 | ЛР1 | Контракт, модель і перша операція - **виконано** | Сервіс із чергою - **виконано** |
 | ЛР2 | Конкуренція та повторення запитів - **виконано** | Паралельний чисельний розрахунок - **виконано** |
 | ЛР3 | Вхід і доступ - **виконано** | Розподілена обробка в Ray - **виконано** |
-| ЛР4 | Довгі операції та події - заплановано | Пакетний звіт у Spark - заплановано |
+| ЛР4 | Довгі операції та події - заплановано | Пакетний звіт у Spark - **виконано** |
 | ЛР5 | Сповіщення через WebSocket - заплановано | Потокова обробка - заплановано |
 | ЛР6 | Поступове оновлення - заплановано | Координація виконавців - заплановано |
 
@@ -369,7 +404,7 @@ python experiments/check_all.py --reset
 | О1.4. Головна операція (Ядро) | `create_booking` у [clinic.py](web/server/app/clinic.py) | `lab1_check.py` |
 | О1.5. Список із курсором | `list_bookings` у [clinic.py](web/server/app/clinic.py) | `lab1_check.py` |
 | О1.6. Система, `/health`, журнал | [middleware.py](web/server/app/middleware.py), [jsonlog.py](web/server/app/jsonlog.py), [service.py](web/server/app/service.py) | `lab1_check.py` |
-| О1.7. Клієнт (Ядро) | [client/src/site/](client/src/site/) | Перевірено в браузері |
+| О1.7. Клієнт (Ядро) | [frontend/src/site/](frontend/src/site/) | Перевірено в браузері |
 | Д1.2. Клієнт іншою мовою | Клієнт - JavaScript, сервер - Python | Дослід 7.5 |
 
 Ключові рішення:
@@ -390,7 +425,7 @@ python experiments/check_all.py --reset
 | О2.1. Інваріант за одночасних запитів (Ядро) | `_take_slots()` у [clinic.py](web/server/app/clinic.py) | Дослід 7.2 |
 | О2.2. Ідемпотентність (Ядро) | [idempotency.py](web/server/app/idempotency.py), [003_idempotency.sql](migrations/003_idempotency.sql) | Дослід 7.3 |
 | О2.3. Повтор після втраченої відповіді | `create_booking` у [clinic.py](web/server/app/clinic.py) | Дослід 7.4 |
-| О2.4. Повторні спроби в клієнті | [api.js](client/src/site/api.js), [catalog.js](client/src/site/catalog.js) | Дослід 7.5 |
+| О2.4. Повторні спроби в клієнті | [api.js](frontend/src/site/api.js), [catalog.js](frontend/src/site/catalog.js) | Дослід 7.5 |
 | Д2.1. Ліміт частоти | [ratelimit.py](web/server/app/ratelimit.py) | Дослід 7.3 |
 | Д2.2. Порівняння двох способів захисту | `INVARIANT_MODE` | Дослід 7.6 |
 | Д2.3. Другий інваріант | Індекс `booking_one_active_per_patient_day` | Другий запис - `409 already-booked` |
@@ -437,7 +472,7 @@ python experiments/check_all.py --reset
 | О3.1. Вхід (Ядро) | [auth/](web/server/app/auth/), [006_session_destroy.sql](migrations/006_session_destroy.sql) | Дослід 7.19 |
 | О3.2. Доступ до об'єктів і функції персоналу (Ядро) | [clinic.py](web/server/app/clinic.py), [dependencies.py](web/server/app/auth/dependencies.py) | Дослід 7.19 |
 | О3.3. Захист браузерних запитів | [origin_guard.py](web/server/app/origin_guard.py), CORS у [main.py](web/server/app/main.py) | Досліди 7.19, 7.20 |
-| О3.4. Сценарії входу й доступу в клієнті | [auth.js](client/src/site/auth.js), [access.js](client/src/site/access.js), вкладка «Доступ» | Дослід 7.20 |
+| О3.4. Сценарії входу й доступу в клієнті | [auth.js](frontend/src/site/auth.js), [access.js](frontend/src/site/access.js), вкладка «Доступ» | Дослід 7.20 |
 | Д3.3. Обмеження спроб входу | [attempts.py](web/server/app/auth/attempts.py) | Дослід 7.19 |
 
 Ключові рішення:
@@ -539,7 +574,46 @@ flowchart LR
 - **Блокування.** `take_slots()` використовує `FOR NO KEY UPDATE`, щоб одночасні доставки не взаємоблокувалися
   ([005](migrations/005_take_slots_no_key_lock.sql)).
 
-### 6.8. DPC ЛР4-ЛР6
+### 6.8. DPC ЛР4. Пакетний звіт у Spark
+
+Звіт картки: **частка неявок за лікарями й днями тижня**. Історія `visits` (`visit_id`, `doctor_id`, `patient_id`,
+`day`, `came`, `late_min`) з'єднується з довідником `doctors` (`doctor_id`, `specialty`) і групується за
+`(doctor_id, specialty, weekday)`. Поля рядка звіту: `visits`, `no_shows`, `attended`, `late_sum` - цілі;
+`no_show_share = no_shows / visits`, `avg_late_min = late_sum / attended`. `weekday` - ISO, 1 - понеділок.
+
+| Пункт | Де реалізовано | Перевірка |
+|---|---|---|
+| О4.1. Дані для дослідження продуктивності | [clinic.spec.json](DPC/tools/generator/clinic.spec.json), [clinic_columns.py](DPC/tools/generator/clinic_columns.py), [dataset.py](DPC/tools/generator/dataset.py) | Дослід 7.22 |
+| О4.2. Пакетний звіт через API (Ядро) | [report.py](DPC/spark/jobs/report.py), [reports.py](DPC/api/app/reports.py) | Дослід 7.23 |
+| О4.3. Незалежний еталон (Ядро) | [reference.py](DPC/spark/jobs/reference.py), `GET /v1/reports/main/reference` | Дослід 7.23 |
+| О4.4. План виконання та перекіс даних | `skew: aqe` у [report.py](DPC/spark/jobs/report.py), метрики `collect_metrics` | Дослід 7.24 |
+| О4.5. Втрата виконавця Spark | Відновлення засобами Spark | Дослід 7.25 |
+| Д4.1. Обидва способи усунення перекосу | `skew: aqe` і `skew: salt` | Дослід 7.24 |
+| Д4.2. Broadcast join і shuffle join | `join: broadcast` / `shuffle` | Досліди 7.23, 7.24 |
+| Д4.3. Атомарна публікація звіту | `publish` у [report.py](DPC/spark/jobs/report.py) | Дослід 7.23 |
+
+Ключові рішення:
+
+- **Набори.** `small` (10⁵ рядків) створює служба `spark-data` під час запуску, `big` (10⁷) - дослід 7.22.
+  Гарячий ключ - лікар `doc-1` (35 % рядків, як у картці). Набір збирається в тимчасовому каталозі й підміняється
+  перейменуванням; `manifest.json` містить його ідентифікатор, і звіт та еталон посилаються на той самий набір.
+- **Без збирання в координаторі.** Групування й запис JSON виконують виконавці; `api` лише читає готові файли.
+- **Цілі числа.** Лічильники й суми - `long` у Spark і `int` у Python; частки й середні - одне ділення загальної суми
+  на загальну кількість. Тому цілі поля збігаються точно, а частки - з точністю до останнього біта.
+- **Еталон.** Спільні в нього зі звітом лише вхідні файли: pyarrow читає Parquet, а з'єднання й групування - словники
+  Python. Еталон дійсний, поки його `dataset_id` збігається з набором; інакше `api` перераховує його й відповідає `503`
+  з `Retry-After`.
+- **Публікація (Д4.3).** Кожен запуск пише в `runs/<run>/`, потім вказівник `CURRENT` замінюється через `os.replace`.
+  Під час оновлення `GET` повертає попередній цілий звіт. Невдалий запуск лишає старий звіт опублікованим.
+- **Перекіс.** З'єднання за `doctor_id` збирає всі рядки `doc-1` в одну частину. AQE ділить її за розміром
+  (`split_size`); сіль ділить ключ на 8 частин, а рядок довідника повторюється для кожного значення солі.
+- **Чому AQE потребує примусу.** Групування за `(doctor_id, …)` використовує розподіл з'єднання за `doctor_id`, тож
+  окремого `Exchange` перед ним немає. Поділ перекошеної частини цей розподіл ламає, і AQE без
+  `spark.sql.adaptive.forceOptimizeSkewedJoin` відмовляється від поділу, щоб не додавати `Exchange` (перевірено на
+  `big`: план лишається `SortMergeJoin` без `skew=true`). З примусом `Exchange` після часткової агрегації
+  з'являється, але через нього йде лише ≈ 1,5 тис. агрегованих рядків.
+
+### 6.9. DPC ЛР5-ЛР6
 
 Ще не виконано; таблиці пунктів буде додано під час розроблення.
 
@@ -570,6 +644,10 @@ flowchart LR
 | 7.19 | Вхід і доступ | Web О3.1-О3.3, Д3.3 | 46/46 |
 | 7.20 | Вхід і доступ у браузері | Web О3.3, О3.4 | 17/17 |
 | 7.21 | Межі ресурсів | Web Д2.6 | 40 з 40 - 503 |
+| 7.22 | Набори Parquet | DPC О4.1 | 10⁵ і 10⁷ рядків, відтворюються побайтно |
+| 7.23 | Звіт, еталон, публікація | DPC О4.2, О4.3, Д4.2, Д4.3 | 5/5 |
+| 7.24 | План і перекіс | DPC О4.4, Д4.1, Д4.2 | Найбільша частина 3,63 → 0,95 млн записів |
+| 7.25 | Втрата виконавця Spark | DPC О4.5 | 3/3, звіт = еталону |
 
 ### 7.1. Функціональні перевірки Web
 
@@ -977,6 +1055,100 @@ python -m http.server 8082 --bind 127.0.0.1 --directory web/tools/evil-origin
 
 Свідчення: [limits](web/results/lab2/limits/summary.json).
 
+### 7.22. Набори Parquet (DPC О4.1)
+
+**Команда:** `python DPC/experiments/lab4/data_check.py`. Скрипт створює набори (якщо їх немає), бере частку
+гарячого ключа з еталону й ще раз генерує кожен набір в інший каталог, порівнюючи SHA-256 усіх файлів Parquet.
+
+| Набір | Рядків | Розмір | Файлів | Seed | Частка `doc-1` (задано 0,35) | Генерація | Відтворюється |
+|---|---|---|---|---|---|---|---|
+| `small` | 100 000 | 1,3 МБ | 1 | 2026 | 0,3510 | 2,6 с | так |
+| `big` | 10 000 000 | 116 МБ | 49 | 2026 | 0,3498 | 9,0 с | так |
+
+Довідник - 200 лікарів, 8 спеціальностей. Частка неявок задана за днем тижня: від 10 % (середа) до 22 % (неділя).
+Набір 1-2 ГБ не будувався: перекіс видно вже на 10⁷ рядках, а машина та сама, що для решти дослідів.
+
+Свідчення: [dataset](DPC/results/lab4/dataset/summary.json).
+
+### 7.23. Звіт, еталон і атомарна публікація (DPC О4.2, О4.3, Д4.2, Д4.3)
+
+**Команда:** `python DPC/experiments/lab4/report_check.py` - набір `small`.
+
+| Перевірка | Результат |
+|---|---|
+| Без токена; неправильне тіло; невідомий набір | `401`; `400`; `404 dataset-not-found` |
+| Запуск; повторний запуск під час виконання | `202` + `Location`; `409 report-running` |
+| Звіт і еталон за ключем `(doctor_id, weekday)` | 1 400 груп в обох; розбіжностей 0; найбільша різниця часток 0,0 |
+| Сума `visits` | 100 000 = рядків набору |
+| Читання під час оновлення (29 разів) | 28 - цілий старий звіт, 1 - цілий новий; часткових 0 |
+| `broadcast` і `shuffle` | Обидва = еталону; `BroadcastHashJoin` і `SortMergeJoin` |
+
+Звіт на `small` - 3,4 с, еталон - 0,5 с; на `big` еталон - 20,6 с.
+
+Свідчення: [report](DPC/results/lab4/report/summary.json).
+
+### 7.24. План виконання і перекіс даних (DPC О4.4, Д4.1, Д4.2)
+
+**Команда:** `python DPC/experiments/lab4/skew.py --rounds 3` - набір `big`, 64 частини, `split_size` 8m;
+у межах раунду варіанти чергуються. Плани: [plan-base](DPC/results/lab4/skew/plan-base.txt),
+[plan-aqe](DPC/results/lab4/skew/plan-aqe.txt), [plan-salt](DPC/results/lab4/skew/plan-salt.txt),
+[plan-broadcast](DPC/results/lab4/skew/plan-broadcast.txt).
+
+**План `base` (з'єднання з перетасуванням):**
+
+```text
+HashAggregate (final) ← HashAggregate (partial) ← SortMergeJoin
+    ├─ Sort ← AQEShuffleRead ← Exchange hashpartitioning(doctor_id, 64) ← Scan parquet visits  (10⁷ рядків, 458 МБ)
+    └─ Sort ← AQEShuffleRead ← Exchange hashpartitioning(doctor_id, 64) ← Scan parquet doctors  (200 рядків)
+```
+
+- **Exchange** - перетасування: кожна задача читання ділить свої рядки за хешем `doctor_id` на 64 частини й пише їх
+  на диск, а задачі наступної стадії забирають свою частину з усіх виконавців. Тут стадії розділяються.
+- **Часткова агрегація.** `HashAggregate (partial)` рахує суми всередині частини. Після з'єднання дані вже
+  розподілені за `doctor_id`, і цього досить для групування за `(doctor_id, specialty, weekday)`. Тому другого
+  `Exchange` немає, і обидва агрегування працюють у тій самій перекошеній стадії. У варіантах `salt` і `broadcast`
+  часткова агрегація стоїть перед `Exchange` і зменшує 10⁷ рядків до тисяч.
+
+**Очікування до запуску:** у `base` найбільша задача з'єднання читає ≈ 3,5 млн рядків `doc-1` плюс частку звичайних
+ключів, медіана ≈ 0,6 млн; AQE і сіль зменшують максимум до ≈ 1 млн; `broadcast` прибирає перетасування історії.
+
+| Варіант | Звіт, с (медіана) | Стадія з'єднання, с | Задача: медіана / максимум, мс | Записів: медіана / максимум | max/median | = еталону |
+|---|---|---|---|---|---|---|
+| `base` (shuffle) | 7,94 | 4,09 | 504 / 2 640 | 587 135 / 3 628 697 | 6,2 | 3/3 |
+| `aqe` (shuffle + skewJoin) | 6,42 | 2,69 | 476 / 1 071 | 588 069 / 952 615 | 1,6 | 3/3 |
+| `salt` (shuffle + 8 солей) | 7,29 | 3,15 | 331 / 1 634 | 432 608 / 997 935 | 2,3 | 3/3 |
+| `broadcast` | 4,66 | - | - | - | - | 3/3 |
+
+- **Перекіс є.** У `base` одна задача читає 3,63 млн записів (36 % усіх) і триває у 5 разів довше за медіанну.
+  Вона визначає тривалість стадії.
+- **AQE** (`SortMergeJoin(skew=true)`, `AQEShuffleRead coalesced and skewed`) поділив цю частину: максимум записів
+  упав у 3,8 раза, стадія скоротилася з 4,1 до 2,7 с, увесь звіт - на 19 %.
+- **Сіль** вирівняла частини гірше: дві солі гарячого ключа можуть потрапити в одну частину (≈ 1 млн), і додався
+  `Exchange` після часткової агрегації. Звіт швидший за `base` на 8 %.
+- **Broadcast (Д4.2)** найшвидший: довідник на 200 рядків розсилається виконавцям, історія не перетасовується, перекосу
+  на з'єднанні немає взагалі. Для малого довідника це найкращий спосіб. Обидва способи усунення перекосу потрібні,
+  коли довідник великий.
+- Абсолютний виграш невеликий: на 4 ядрах перекошена задача триває лише ≈ 2,6 с.
+
+Свідчення: [skew](DPC/results/lab4/skew/summary.json).
+
+### 7.25. Втрата виконавця Spark (DPC О4.5)
+
+**Команда:** `python DPC/experiments/lab4/executor_loss.py` - набір `big`, `join: shuffle`. Спостерігач усередині
+`spark-worker-1` читає стадії з REST API координатора і в потрібній фазі завершує процес виконавця
+(`pkill -9 -f CoarseGrainedExecutorBackend`). Worker запускає новий виконавець сам.
+
+| Момент відмови | Звіт | = еталону | Що сталося (журнал подій Spark) |
+|---|---|---|---|
+| Читання історії (стадія 2, 5 задач виконуються) | `done`, 8,6 с | так | `ExecutorLostFailure` - по 1 задачі стадій 2 і 3; ще 2 вже завершені задачі стадії 2 подано знову (`Resubmitted`), бо їхні виходи зникли разом із виконавцем |
+| Між читанням і з'єднанням | `done`, 9,0 с | так | Невдалих задач немає: Spark заздалегідь перерахував втрачені виходи перетасування |
+| З'єднання (стадія 6, 5 задач виконуються) | `done`, 9,4 с | так | `ExecutorLostFailure` - 2, `FetchFailed` - 4; батьківська стадія повторена, стадія 6 подана вдруге |
+
+Без відмови той самий звіт триває 7,9 с. В усіх трьох випадках виконавець `0` видалено з причиною
+`Command exited with code 137`, і додано новий.
+
+Свідчення: [executor-loss](DPC/results/lab4/executor-loss/summary.json).
+
 ## 8. Межі гарантій і керовані відмови
 
 ### 8.1. Web
@@ -1004,6 +1176,11 @@ python -m http.server 8082 --bind 127.0.0.1 --directory web/tools/evil-origin
 - Перевірено відмову одного виконавця за раз. Відмова цілого вузла або `ray-head` не досліджувалась.
 - Розрахунок ЛР2 виконується в процесах `api`, по одному за раз; асинхронні завдання зникають після перезапуску.
 - Прискорення виміряно на одній машині (6 ядер) у Docker Desktop і не переноситься на інше залізо.
+- Звіт ЛР4 відновлюється після втрати одного виконавця за раз. Втрату координатора (`spark-runner`) Spark не
+  переживає: задача завершується з `failed`, а опублікованим лишається попередній звіт.
+- Стан запусків звіту живе в пам'яті `spark-runner`; після його перезапуску `GET` показує лише опублікований звіт.
+- Перекіс досліджено на 10⁷ рядках і 4 ядрах; на 1-2 ГБ і більшому кластері виграш AQE й солі буде іншим.
+- Еталон рахує один процес Python: на 10⁷ рядках - 21 с, на значно більших наборах він стане вузьким місцем.
 
 ### 8.3. Спільна частина
 
@@ -1015,6 +1192,7 @@ python -m http.server 8082 --bind 127.0.0.1 --directory web/tools/evil-origin
 |---|---|---|
 | `after_commit_before_response` | Web: після `COMMIT`, до відповіді | 7.4 |
 | `after_effect_before_ack` | DPC: після відповіді приймача, до завершення задачі | 7.15 |
+| Втрата виконавця Spark | DPC: процес виконавця на `spark-worker-1` під час звіту; запис - `ExecutorRemoved` у журналі подій Spark | 7.25 |
 
 Приклад увімкнення (скрипти дослідів роблять це самі):
 
@@ -1024,9 +1202,17 @@ docker compose exec app-a touch /faults/after_commit_before_response
 
 Спрацювання видно в журналі як `fault.hit`. Один файл - одна відмова.
 
+Відмова виконавця Spark - окрема дія, а не прапорець: процес JVM завершується ззовні.
+
+```bash
+docker compose exec spark-worker-1 pkill -9 -f CoarseGrainedExecutorBackend
+```
+
+Відновлювати нічого не треба: worker сам запускає новий виконавець для того самого застосунку.
+
 ## 9. Внесок учасників
 
 | Учасник | Реалізовані пункти й виконані досліди |
 |---|---|
-| Шабалов | Web ЛР1, Web ЛР2, Web ЛР3, DPC ЛР1, DPC ЛР2, DPC ЛР3 |
+| Шабалов | Web ЛР1, Web ЛР2, Web ЛР3, DPC ЛР1, DPC ЛР2, DPC ЛР3, DPC ЛР4 |
 

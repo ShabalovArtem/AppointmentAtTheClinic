@@ -1,0 +1,197 @@
+== Physical Plan ==
+AdaptiveSparkPlan (34)
++- == Final Plan ==
+   ResultQueryStage (20), Statistics(sizeInBytes=8.0 EiB)
+   +- Execute InsertIntoHadoopFsRelationCommand (19)
+      +- WriteFiles (18)
+         +- * Project (17)
+            +- * HashAggregate (16)
+               +- AQEShuffleRead (15), coalesced
+                  +- ShuffleQueryStage (14), Statistics(sizeInBytes=630.5 KiB, rowCount=7.00E+3)
+                     +- Exchange (13)
+                        +- * HashAggregate (12)
+                           +- * Project (11)
+                              +- * BroadcastHashJoin Inner BuildRight (10)
+                                 :- * Project (4)
+                                 :  +- * Filter (3)
+                                 :     +- * ColumnarToRow (2)
+                                 :        +- Scan parquet  (1)
+                                 +- BroadcastQueryStage (9), Statistics(sizeInBytes=2.0 MiB, rowCount=200)
+                                    +- BroadcastExchange (8)
+                                       +- * Filter (7)
+                                          +- * ColumnarToRow (6)
+                                             +- Scan parquet  (5)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (33)
+   +- WriteFiles (32)
+      +- Project (31)
+         +- HashAggregate (30)
+            +- Exchange (29)
+               +- HashAggregate (28)
+                  +- Project (27)
+                     +- BroadcastHashJoin Inner BuildRight (26)
+                        :- Project (23)
+                        :  +- Filter (22)
+                        :     +- Scan parquet  (21)
+                        +- BroadcastExchange (25)
+                           +- Filter (24)
+                              +- Scan parquet  (5)
+
+
+(1) Scan parquet 
+Output [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Batched: true
+Location: InMemoryFileIndex [file:/data/clinic/big/visits]
+PushedFilters: [IsNotNull(doctor_id)]
+ReadSchema: struct<doctor_id:string,day:date,came:boolean,late_min:bigint>
+
+(2) ColumnarToRow [codegen id : 2]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(3) Filter [codegen id : 2]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Condition : isnotnull(doctor_id#1)
+
+(4) Project [codegen id : 2]
+Output [4]: [doctor_id#1, (weekday(day#3) + 1) AS weekday#9, came#4, late_min#5L]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(5) Scan parquet 
+Output [2]: [doctor_id#6, specialty#7]
+Batched: true
+Location: InMemoryFileIndex [file:/data/clinic/big/doctors]
+PushedFilters: [IsNotNull(doctor_id)]
+ReadSchema: struct<doctor_id:string,specialty:string>
+
+(6) ColumnarToRow [codegen id : 1]
+Input [2]: [doctor_id#6, specialty#7]
+
+(7) Filter [codegen id : 1]
+Input [2]: [doctor_id#6, specialty#7]
+Condition : isnotnull(doctor_id#6)
+
+(8) BroadcastExchange
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: HashedRelationBroadcastMode(List(input[0, string, false]),false), [plan_id=132]
+
+(9) BroadcastQueryStage
+Output [2]: [doctor_id#6, specialty#7]
+Arguments: 0
+
+(10) BroadcastHashJoin [codegen id : 2]
+Left keys [1]: [doctor_id#1]
+Right keys [1]: [doctor_id#6]
+Join type: Inner
+Join condition: None
+
+(11) Project [codegen id : 2]
+Output [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Input [6]: [doctor_id#1, weekday#9, came#4, late_min#5L, doctor_id#6, specialty#7]
+
+(12) HashAggregate [codegen id : 2]
+Input [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [partial_count(1), partial_count(CASE WHEN NOT came#4 THEN 1 END), partial_count(CASE WHEN came#4 THEN 1 END), partial_sum(late_min#5L)]
+Aggregate Attributes [4]: [count#28L, count#29L, count#30L, sum#31L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+
+(13) Exchange
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: hashpartitioning(doctor_id#1, specialty#7, weekday#9, 64), ENSURE_REQUIREMENTS, [plan_id=208]
+
+(14) ShuffleQueryStage
+Output [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: 1
+
+(15) AQEShuffleRead
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: coalesced
+
+(16) HashAggregate [codegen id : 3]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [count(1), count(CASE WHEN NOT came#4 THEN 1 END), count(CASE WHEN came#4 THEN 1 END), sum(late_min#5L)]
+Aggregate Attributes [4]: [count(1)#22L, count(CASE WHEN NOT came#4 THEN 1 END)#23L, count(CASE WHEN came#4 THEN 1 END)#24L, sum(late_min#5L)#25L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count(1)#22L AS visits#12L, count(CASE WHEN NOT came#4 THEN 1 END)#23L AS no_shows#13L, count(CASE WHEN came#4 THEN 1 END)#24L AS attended#14L, coalesce(sum(late_min#5L)#25L, 0) AS late_sum#15L]
+
+(17) Project [codegen id : 3]
+Output [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, (cast(no_shows#13L as double) / cast(visits#12L as double)) AS no_show_share#26, CASE WHEN (attended#14L > 0) THEN (cast(late_sum#15L as double) / cast(attended#14L as double)) END AS avg_late_min#27]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L]
+
+(18) WriteFiles
+Input [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, no_show_share#26, avg_late_min#27]
+
+(19) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/main/runs/20261202-170826-65ffc1/rows, false, JSON, [path=/data/reports/main/runs/20261202-170826-65ffc1/rows], ErrorIfExists, [doctor_id, specialty, weekday, visits, no_shows, attended, late_sum, no_show_share, avg_late_min]
+
+(20) ResultQueryStage
+Output: []
+Arguments: 2
+
+(21) Scan parquet 
+Output [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Batched: true
+Location: InMemoryFileIndex [file:/data/clinic/big/visits]
+PushedFilters: [IsNotNull(doctor_id)]
+ReadSchema: struct<doctor_id:string,day:date,came:boolean,late_min:bigint>
+
+(22) Filter
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+Condition : isnotnull(doctor_id#1)
+
+(23) Project
+Output [4]: [doctor_id#1, (weekday(day#3) + 1) AS weekday#9, came#4, late_min#5L]
+Input [4]: [doctor_id#1, day#3, came#4, late_min#5L]
+
+(24) Filter
+Input [2]: [doctor_id#6, specialty#7]
+Condition : isnotnull(doctor_id#6)
+
+(25) BroadcastExchange
+Input [2]: [doctor_id#6, specialty#7]
+Arguments: HashedRelationBroadcastMode(List(input[0, string, false]),false), [plan_id=98]
+
+(26) BroadcastHashJoin
+Left keys [1]: [doctor_id#1]
+Right keys [1]: [doctor_id#6]
+Join type: Inner
+Join condition: None
+
+(27) Project
+Output [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Input [6]: [doctor_id#1, weekday#9, came#4, late_min#5L, doctor_id#6, specialty#7]
+
+(28) HashAggregate
+Input [5]: [doctor_id#1, weekday#9, came#4, late_min#5L, specialty#7]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [partial_count(1), partial_count(CASE WHEN NOT came#4 THEN 1 END), partial_count(CASE WHEN came#4 THEN 1 END), partial_sum(late_min#5L)]
+Aggregate Attributes [4]: [count#28L, count#29L, count#30L, sum#31L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+
+(29) Exchange
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Arguments: hashpartitioning(doctor_id#1, specialty#7, weekday#9, 64), ENSURE_REQUIREMENTS, [plan_id=103]
+
+(30) HashAggregate
+Input [7]: [doctor_id#1, specialty#7, weekday#9, count#32L, count#33L, count#34L, sum#35L]
+Keys [3]: [doctor_id#1, specialty#7, weekday#9]
+Functions [4]: [count(1), count(CASE WHEN NOT came#4 THEN 1 END), count(CASE WHEN came#4 THEN 1 END), sum(late_min#5L)]
+Aggregate Attributes [4]: [count(1)#22L, count(CASE WHEN NOT came#4 THEN 1 END)#23L, count(CASE WHEN came#4 THEN 1 END)#24L, sum(late_min#5L)#25L]
+Results [7]: [doctor_id#1, specialty#7, weekday#9, count(1)#22L AS visits#12L, count(CASE WHEN NOT came#4 THEN 1 END)#23L AS no_shows#13L, count(CASE WHEN came#4 THEN 1 END)#24L AS attended#14L, coalesce(sum(late_min#5L)#25L, 0) AS late_sum#15L]
+
+(31) Project
+Output [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, (cast(no_shows#13L as double) / cast(visits#12L as double)) AS no_show_share#26, CASE WHEN (attended#14L > 0) THEN (cast(late_sum#15L as double) / cast(attended#14L as double)) END AS avg_late_min#27]
+Input [7]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L]
+
+(32) WriteFiles
+Input [9]: [doctor_id#1, specialty#7, weekday#9, visits#12L, no_shows#13L, attended#14L, late_sum#15L, no_show_share#26, avg_late_min#27]
+
+(33) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/main/runs/20261202-170826-65ffc1/rows, false, JSON, [path=/data/reports/main/runs/20261202-170826-65ffc1/rows], ErrorIfExists, [doctor_id, specialty, weekday, visits, no_shows, attended, late_sum, no_show_share, avg_late_min]
+
+(34) AdaptiveSparkPlan
+Output: []
+Arguments: isFinalPlan=true
+

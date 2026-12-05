@@ -13,7 +13,8 @@ import asyncio
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import config, problems
+from . import problems
+from . import config
 from .jsonlog import log
 
 

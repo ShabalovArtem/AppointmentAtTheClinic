@@ -2,10 +2,11 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 
+from . import attempts, passwords
 from .. import db
 from ..jsonlog import log
 from ..problems import Problem
-from . import attempts, passwords, sessions
+from . import sessions
 from .dependencies import BearerToken, User, unauthorized
 from .schemas import Credentials, Registration
 

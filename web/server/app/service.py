@@ -3,7 +3,9 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from . import config, db, lifecycle
+from . import lifecycle
+from . import config
+from . import db
 
 router = APIRouter()
 

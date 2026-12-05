@@ -27,5 +27,6 @@ RUN python /build/fetch_kafka_jars.py && cp /tmp/ivy/jars/*.jar "$SPARK_HOME/jar
 
 COPY spark/runner.py /runner/runner.py
 COPY spark/jobs/ /jobs/
+COPY tools/generator/ /generator/
 WORKDIR /jobs
 RUN mkdir -p /data
