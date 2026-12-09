@@ -23,7 +23,7 @@ import random
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 import psycopg
 from fastapi import APIRouter, Depends, Response
@@ -184,12 +184,27 @@ async def stop() -> None:
 # routes
 
 
+def _reject_overload() -> NoReturn:
+    stats.rejected_overload += 1
+    raise Problem(
+        429,
+        "queue-full",
+        "Booking queue is full",
+        f"capacity={config.QUEUE_CAPACITY}",
+        headers={"Retry-After": str(config.RETRY_AFTER_S)},
+    )
+
+
 @router.post("/booking-requests", status_code=202)
 async def create_booking_request(body: BookingCreate, response: Response) -> dict[str, object]:
     received = time.monotonic()
     if not _accepting or queue is None:
         stats.rejected_shutdown += 1
         raise Problem(503, "shutting-down", "Service is shutting down", headers={"Retry-After": "5"})
+    if queue.full():
+        # Швидка відмова до запиту в базу: під перевантаженням сотні 429 на секунду інакше займали б пул
+        # з'єднань і event loop, і /health відповідав би повільно (О1.2). Місце займає лише put_nowait нижче.
+        _reject_overload()
 
     async with db.connection() as conn:
         found = await (await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s", (body.doctor_day_id,))).fetchone()
@@ -200,14 +215,7 @@ async def create_booking_request(body: BookingCreate, response: Response) -> dic
     try:
         queue.put_nowait(job)  # місце в черзі займається тут, атомарно відносно інших корутин
     except asyncio.QueueFull:
-        stats.rejected_overload += 1
-        raise Problem(
-            429,
-            "queue-full",
-            "Booking queue is full",
-            f"capacity={config.QUEUE_CAPACITY}",
-            headers={"Retry-After": str(config.RETRY_AFTER_S)},
-        ) from None
+        _reject_overload()
 
     try:
         async with db.connection() as conn:

@@ -31,7 +31,7 @@
 </header>
 
 <main>
-    <!-- ======================================================= Сайт пацієнта (бек web/) -->
+    <!-- Сайт пацієнта (бек web/) -->
     <section class="section" data-section="site">
         <div class="layout">
             <div class="stack">
@@ -75,6 +75,13 @@
                         </div>
                     </div>
                     <div id="auth-result"></div>
+                    <!-- ЛР5: сповіщення наживо (WebSocket через шлюз), історія й дочитування після розриву -->
+                    <div id="notif" hidden>
+                        <h3>Сповіщення</h3>
+                        <div class="hint" id="notif-status">—</div>
+                        <div class="hint" id="notif-stats"></div>
+                        <ul class="notif-list" id="notif-list"></ul>
+                    </div>
                 </div>
 
                 <div class="subtabs" role="tablist">
@@ -177,8 +184,8 @@
                             <tr><td>ЛР1</td><td>каталог, запис (утримання слотів), мої записи з курсором, Problem Details</td><td><span class="badge ok">готово</span></td></tr>
                             <tr><td>ЛР2</td><td>інваріант за одночасних записів (20 пацієнтів на останній слот), Idempotency-Key, повтори з тим самим ключем і «результат невідомий», ліміт частоти, If-Match, повторне скасування</td><td><span class="badge ok">готово</span></td></tr>
                             <tr><td>ЛР3</td><td>вхід і вихід, доступ лише до власних записів, функції реєстратора, відмова запитам зі стороннього Origin, обмеження спроб входу; сценарії — вкладка «Доступ»</td><td><span class="badge ok">готово</span></td></tr>
-                            <tr><td>ЛР4</td><td>перевірка поліса у страховій (довга операція, outbox, Kafka)</td><td><span class="badge">далі</span></td></tr>
-                            <tr><td>ЛР5</td><td>сповіщення наживо через WebSocket</td><td><span class="badge">далі</span></td></tr>
+                            <tr><td>ЛР4</td><td>перевірка поліса у страховій: довга операція (202 і опитування стану), outbox, Kafka, обробник, карантин; кнопка «Перевірити поліс» у «Моїх записах»</td><td><span class="badge ok">готово</span></td></tr>
+                            <tr><td>ЛР5</td><td>сповіщення наживо через WebSocket (квиток, два шлюзи), історія за курсором, дочитування після розриву, контрольні сигнали; панель «Сповіщення» після входу</td><td><span class="badge ok">готово</span></td></tr>
                             <tr><td>ЛР6</td><td>типи прийому (огляд — 2 слоти), поступове оновлення</td><td><span class="badge">далі</span></td></tr>
                             </tbody>
                         </table>
@@ -196,7 +203,7 @@
                         <line x1="330" y1="90" x2="400" y2="150"/>
                         <line x1="330" y1="210" x2="400" y2="150"/>
                         <line x1="460" y1="150" x2="460" y2="240"/>
-                        <path d="M460 40 L460 125"/>
+                        <path d="M460 46 L460 125"/>
                         <line x1="330" y1="270" x2="410" y2="270" style="stroke-dasharray:4 3"/>
                         <line id="f1" class="" x1="70" y1="150" x2="150" y2="150"/>
                         <line id="fa" x1="210" y1="150" x2="270" y2="90"/>
@@ -209,13 +216,12 @@
                         <g class="node" id="n-app-b"><rect x="266" y="190" width="68" height="40"/><text x="300" y="208">app-b</text><text class="sub" x="300" y="222">FastAPI</text></g>
                         <g class="node" id="n-db"><rect x="400" y="125" width="120" height="50"/><text x="460" y="145">PostgreSQL</text><text class="sub" x="460" y="160">take_slots() — спільне правило</text></g>
                         <g class="node" id="n-dpc"><rect x="410" y="240" width="110" height="44"/><text x="465" y="258">DPC api</text><text class="sub" x="465" y="272">черга кол-центру</text></g>
-                        <g class="node later"><rect x="400" y="10" width="120" height="32"/><text x="460" y="30">Kafka · шлюзи (ЛР4–5)</text></g>
-                        <g class="node later"><rect x="240" y="252" width="90" height="36"/><text x="285" y="268">страхова</text><text class="sub" x="285" y="281">симулятор (ЛР4)</text></g>
+                        <g class="node"><rect x="400" y="6" width="120" height="40"/><text x="460" y="24">Kafka · шлюзи</text><text class="sub" x="460" y="38">події, WebSocket (ЛР4–5)</text></g>
+                        <g class="node"><rect x="240" y="252" width="90" height="36"/><text x="285" y="268">страхова</text><text class="sub" x="285" y="281">симулятор (ЛР4)</text></g>
                     </svg>
                     <div class="legend">
                         <span><i style="background:var(--accent)"></i>шлях останнього запиту</span>
                         <span><i style="background:#cfc8b8"></i>з'єднання</span>
-                        <span><i style="background:#fff;border:1px dashed #9aa19c"></i>наступні ЛР</span>
                     </div>
                 </div>
 
@@ -227,7 +233,7 @@
         </div>
     </section>
 
-    <!-- ======================================================= Кол-центр (бек DPC/) -->
+    <!-- Кол-центр (бек DPC/) -->
     <section class="section" data-section="call-center">
         <nav class="tabs" role="tablist">
             <button role="tab" data-tab="lab1">ЛР1 Черга й пул<span class="state">✓</span></button>
@@ -239,7 +245,7 @@
             <label class="token">токен API <input id="token" autocomplete="off"></label>
         </nav>
 
-        <!-- ================================================================ ЛР1 -->
+        <!-- ЛР1 -->
         <section class="lab" id="lab1">
             <p class="lab-intro">
                 <b>Сервіс із чергою.</b> Запит на запис потрапляє в обмежену чергу (повна черга — одразу <b>429</b>),
@@ -327,7 +333,7 @@
             </div>
         </section>
 
-        <!-- ================================================================ ЛР2 -->
+        <!-- ЛР2 -->
         <section class="lab" id="lab2">
             <p class="lab-intro">
                 <b>Паралельний розрахунок.</b> Q(t) = a·t²·(T − t) — кількість людей у черзі реєстратури; інтеграл на [0; T] —
@@ -366,7 +372,7 @@
             </div>
         </section>
 
-        <!-- ================================================================ ЛР3 -->
+        <!-- ЛР3 -->
         <section class="lab" id="lab3">
             <p class="lab-intro">
                 <b>Ray і відновлення.</b> Обробка запитів переходить у задачі Ray; слот займає приймач ефекту, ключ ефекту —
@@ -396,7 +402,7 @@ python DPC/experiments/lab3/fault.py</pre>
             </div>
         </section>
 
-        <!-- ================================================================ ЛР4 -->
+        <!-- ЛР4 -->
         <section class="lab" id="lab4">
             <p class="lab-intro">
                 <b>Пакетний звіт у Spark.</b> Частка неявок за лікарями й днями тижня; гарячий ключ — популярний лікар (35 % рядків).
@@ -426,7 +432,7 @@ python DPC/experiments/lab3/fault.py</pre>
             </div>
         </section>
 
-        <!-- ================================================================ ЛР5 -->
+        <!-- ЛР5 -->
         <section class="lab" id="lab5">
             <p class="lab-intro">
                 <b>Потік прибуттів.</b> Топік <code>arrivals</code>, вікно 30 хв, ключ <code>doctor_id</code>, кількість прибуттів
@@ -453,7 +459,7 @@ python DPC/experiments/lab3/fault.py</pre>
             </div>
         </section>
 
-        <!-- ================================================================ ЛР6 -->
+        <!-- ЛР6 -->
         <section class="lab" id="lab6">
             <p class="lab-intro">
                 <b>Координація.</b> Роль — розподільник скасованих слотів (оренда etcd, TTL ≤ 5 с). Ресурс приймає призначення

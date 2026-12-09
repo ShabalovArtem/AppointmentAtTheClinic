@@ -5,7 +5,7 @@
     "ok": true,
     "evidence": {
       "login": 200,
-      "expires_at": "2026-12-02T00:21:20.382124+00:00"
+      "expires_at": "2026-12-10T03:35:17.313753+00:00"
     }
   },
   {
@@ -102,7 +102,7 @@
     "check": "токенів і паролів у журналі немає",
     "ok": true,
     "evidence": {
-      "log_lines": 124
+      "log_lines": 241
     }
   },
   {
@@ -147,14 +147,14 @@
     "item": "О3.2",
     "check": "чужі спроби не змінили запису",
     "ok": true,
-    "evidence": "p-538a82324ba6|held|1|"
+    "evidence": "p-f59952b5bb8a|held|1|"
   },
   {
     "item": "О3.2",
     "check": "у списку лише власні записи",
     "ok": true,
     "evidence": [
-      "bk-c4e401a9819d4f03a2a6"
+      "bk-2f1be1aed95f407e8604"
     ]
   },
   {
@@ -230,7 +230,7 @@
     "ok": true,
     "evidence": {
       "status": 200,
-      "booking": "p-538a82324ba6|cancelled|2|"
+      "booking": "p-f59952b5bb8a|cancelled|2|"
     }
   },
   {
@@ -255,7 +255,7 @@
     "item": "О3.3",
     "check": "OPTIONS: X-User-Id серед дозволених заголовків немає",
     "ok": true,
-    "evidence": "Accept, Accept-Language, Authorization, Content-Language, Content-Type, Idempotency-Key, If-Match, X-Request-ID"
+    "evidence": "Accept, Accept-Language, Authorization, Content-Language, Content-Type, Idempotency-Key, If-Match, If-None-Match, X-Request-ID"
   },
   {
     "item": "О3.3",
@@ -404,8 +404,8 @@
     "check": "час відповіді не видає, чи існує логін (різниця медіан до 25 %)",
     "ok": true,
     "evidence": {
-      "known_ms": 56.1,
-      "unknown_ms": 53.6
+      "known_ms": 55.6,
+      "unknown_ms": 52.7
     }
   }
 ]

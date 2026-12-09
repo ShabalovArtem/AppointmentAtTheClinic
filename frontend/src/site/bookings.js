@@ -3,6 +3,7 @@ import {$, esc} from "../core/dom.js";
 import {session} from "../core/storage.js";
 import {call} from "./api.js";
 import {currentUser} from "./auth.js";
+import {checkCoverage} from "./coverage.js";
 import {CANCEL_UA, dayText, momentText, money, okHtml, problemHtml, statusBadge} from "./format.js";
 
 const bookingsById = new Map();
@@ -42,12 +43,16 @@ export async function loadAllBookings() {
             <td class="mono">${esc(b.id)}<br><small class="muted">${b.channel === "call-center" ? "кол-центр" : "сайт"}${b.visit_reason ? ` · ${esc(b.visit_reason)}` : ""}</small></td>
             <td>${esc(b.doctor?.full_name ?? b.doctor_day_id)}<br><small class="muted">${esc(b.doctor?.specialty ?? "")} · ${dayText(b.day)}</small></td>
             <td class="num">${esc(b.slots)}</td><td class="num">${money(b.price)}</td>
-            <td>${statusBadge(b.status)}${b.cancel_reason ? `<br><small class="muted">${esc(CANCEL_UA[b.cancel_reason] ?? b.cancel_reason)}</small>` : ""}</td>
+            <td>${statusBadge(b.status)}${b.cancel_reason ? `<br><small class="muted">${esc(CANCEL_UA[b.cancel_reason] ?? b.cancel_reason)}</small>` : ""}${b.coverage_id ? `<br><small class="muted">поліс: ${esc(b.coverage_id)}</small>` : ""}</td>
             <td>${b.status === "held" ? momentText(b.expires_at, b.clinic_tz) : "—"}</td>
-            <td>${active ? `<button class="btn" data-reason="${esc(b.id)}">Причина</button><br>
+            <td>${b.status === "held" && b.channel === "web" ? `<button class="btn" data-coverage="${esc(b.id)}">Перевірити поліс</button><br>` : ""}${active ? `<button class="btn" data-reason="${esc(b.id)}">Причина</button><br>
                 <button class="btn" data-cancel="${esc(b.id)}">Скасувати</button>` : ""}</td></tr>`;
         }).join("") : `<tr class="empty"><td colspan="7">Записів немає</td></tr>`;
         $("bookings").querySelectorAll("[data-reason]").forEach((b) => (b.onclick = () => changeReason(b.dataset.reason)));
+        $("bookings").querySelectorAll("[data-coverage]").forEach((b) => (b.onclick = () => {
+            b.disabled = true;
+            checkCoverage(b.dataset.coverage, $("mine-result"), {onFinal: loadAllBookings});
+        }));
         $("bookings").querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => cancelBooking(b.dataset.cancel)));
     } catch (error) {
         $("pages-info").textContent = "";

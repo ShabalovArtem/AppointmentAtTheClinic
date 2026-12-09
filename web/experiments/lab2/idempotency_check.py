@@ -14,7 +14,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import frontend.web.experiments.lab2.lab2common as c  # noqa: E402
+import lab2common as c  # noqa: E402
 
 results: list[dict] = []
 

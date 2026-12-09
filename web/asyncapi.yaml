@@ -1,0 +1,466 @@
+# AsyncAPI 3.0 (Д4.2) частини Web проєкту C02 «Запис до клініки»: канали Kafka domain-events, domain-events.dlq,
+# notifications, конверт подій CloudEvents 1.0 (Д4.1) і кадри каналу WebSocket /v1/ws (ЛР5).
+# Перевірка: npx @asyncapi/cli validate web/asyncapi.yaml
+asyncapi: 3.0.0
+info:
+  title: Клініка — події частини Web
+  version: 1.0.0
+  description: |
+    Події публікує лише публікатор (сервіс publisher) з таблиці outbox; запис події й зміна предметного стану —
+    одна транзакція. Повторна публікація надсилає той самий конверт із тим самим `id` (гарантія «не менше
+    одного разу»; дублікати відсіює обробник за парою «обробник, id події» в processed_event).
+    Ключ повідомлення — ідентифікатор сутності (`subject`): події однієї сутності читаються по порядку.
+    Версія сутності — розширення CloudEvents `entityversion`.
+defaultContentType: application/cloudevents+json
+
+servers:
+  local:
+    host: localhost:9094
+    protocol: kafka
+    description: Kafka з web/compose.yaml (усередині мережі Compose — broker:9092)
+  gateway:
+    host: localhost:8080
+    pathname: /v1/ws
+    protocol: ws
+    description: |
+      Шлюзи gateway-a і gateway-b за nginx (least_conn). Підключення — `?ticket=` з POST /v1/ws-tickets і
+      Origin клієнта; інакше 403 на рукостисканні. Коди закриття: 1008 — сесію завершено, 1013 — переповнено
+      буфер з'єднання або шлюз ще не читає брокер, 4000 — немає pong, 1012 — шлюз зупиняється.
+
+channels:
+  domainEvents:
+    address: domain-events
+    servers:
+      - $ref: "#/servers/local"
+    description: Зафіксовані зміни предметного стану (3 розділи)
+    messages:
+      bookingCreated:
+        $ref: "#/components/messages/BookingCreated"
+      coverageRequested:
+        $ref: "#/components/messages/CoverageRequested"
+      coverageApproved:
+        $ref: "#/components/messages/CoverageApproved"
+      coverageRejected:
+        $ref: "#/components/messages/CoverageRejected"
+  domainEventsDlq:
+    address: domain-events.dlq
+    servers:
+      - $ref: "#/servers/local"
+    description: |
+      Карантин (Д4.4): повідомлення, які обробник не зміг обробити за WORKER_ATTEMPTS спроб, або пошкоджені.
+      Значення й ключ — без змін (той самий id події), причина — у заголовках. Повернення в domain-events:
+      `docker compose exec worker python -m app.dlq replay`.
+    messages:
+      quarantined:
+        $ref: "#/components/messages/Quarantined"
+  notifications:
+    address: notifications
+    servers:
+      - $ref: "#/servers/local"
+    description: |
+      Сповіщення користувачам і сигнали виходу (3 розділи). Ключ — id користувача: події одного користувача
+      йдуть по порядку позицій. Рядок стрічки (таблиця notification) і подія фіксуються однією транзакцією.
+    messages:
+      notification:
+        $ref: "#/components/messages/Notification"
+      sessionRevoked:
+        $ref: "#/components/messages/SessionRevoked"
+  ws:
+    address: /v1/ws
+    servers:
+      - $ref: "#/servers/gateway"
+    description: |
+      Канал сповіщень користувача. Перший кадр — ready (з'єднання вже в локальній таблиці шлюзу): усе, що
+      зафіксовано пізніше, дійде наживо; усе раніше — в історії GET /v1/me/notifications до межі /head.
+    messages:
+      ready:
+        $ref: "#/components/messages/Ready"
+      notificationFrame:
+        $ref: "#/components/messages/NotificationFrame"
+      ping:
+        $ref: "#/components/messages/Ping"
+      pong:
+        $ref: "#/components/messages/Pong"
+
+operations:
+  publishDomainEvents:
+    action: send
+    channel:
+      $ref: "#/channels/domainEvents"
+    summary: Публікатор надсилає події з outbox (acks=all; позначка published_at — після підтвердження)
+  handleCoverageRequested:
+    action: receive
+    channel:
+      $ref: "#/channels/domainEvents"
+    summary: |
+      Обробник (група worker) на coverage.requested викликає страхову (POST /coverage, Idempotency-Key = operation_id)
+      і однією транзакцією фіксує результат; позицію фіксує після COMMIT. Інші типи пропускає.
+    messages:
+      - $ref: "#/channels/domainEvents/messages/coverageRequested"
+  quarantine:
+    action: send
+    channel:
+      $ref: "#/channels/domainEventsDlq"
+    summary: Обробник переносить проблемне повідомлення в карантин і читає далі
+  publishNotifications:
+    action: send
+    channel:
+      $ref: "#/channels/notifications"
+    summary: Публікатор надсилає сповіщення, записані в outbox разом із рядком стрічки notification
+  deliverNotifications:
+    action: receive
+    channel:
+      $ref: "#/channels/notifications"
+    summary: |
+      Шлюзи gateway-a і gateway-b читають УСІ повідомлення власними групами (GROUP_ID = gateway-a / gateway-b)
+      з кінця топіка (історія — у базі) і пишуть сповіщення своїм з'єднанням адресата; session.revoked
+      закриває з'єднання цієї сесії кодом 1008.
+  sendFrames:
+    action: send
+    channel:
+      $ref: "#/channels/ws"
+    summary: Шлюз надсилає ready, notification і ping (кожні HEARTBEAT_S = 20 с)
+    messages:
+      - $ref: "#/channels/ws/messages/ready"
+      - $ref: "#/channels/ws/messages/notificationFrame"
+      - $ref: "#/channels/ws/messages/ping"
+  receivePong:
+    action: receive
+    channel:
+      $ref: "#/channels/ws"
+    summary: Клієнт відповідає pong; без pong 45 с шлюз закриває з'єднання кодом 4000
+    messages:
+      - $ref: "#/channels/ws/messages/pong"
+
+components:
+  messages:
+    BookingCreated:
+      name: booking.created
+      title: Пацієнт утримав слоти
+      headers:
+        $ref: "#/components/schemas/KafkaHeaders"
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: booking.created
+              subject:
+                description: id запису
+              data:
+                type: object
+                required: [booking_id, patient_id, channel, doctor_day_id, slots, status, expires_at]
+                properties:
+                  booking_id:
+                    type: string
+                  patient_id:
+                    type: string
+                  channel:
+                    const: web
+                  doctor_day_id:
+                    type: string
+                  slots:
+                    type: integer
+                    minimum: 1
+                    maximum: 2
+                  status:
+                    const: held
+                  expires_at:
+                    type: string
+                    format: date-time
+      examples:
+        - payload:
+            specversion: "1.0"
+            id: 01a25b14-1836-73b1-a7ee-3788549ccf16
+            source: /clinic/web
+            type: booking.created
+            subject: bk-4b7a29c4a5a9413cb1c1
+            time: "2026-12-09T13:52:53.300000+00:00"
+            datacontenttype: application/json
+            entityversion: 1
+            data:
+              booking_id: bk-4b7a29c4a5a9413cb1c1
+              patient_id: p-1001
+              channel: web
+              doctor_day_id: dd-main
+              slots: 1
+              status: held
+              expires_at: "2026-12-09T14:07:53.300000+00:00"
+    CoverageRequested:
+      name: coverage.requested
+      title: Пацієнт запустив перевірку поліса (довга операція)
+      headers:
+        $ref: "#/components/schemas/KafkaHeaders"
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: coverage.requested
+              subject:
+                description: id операції (він же ключ ідемпотентності страхової)
+              data:
+                type: object
+                required: [operation_id, booking_id, patient_id, doctor_day_id, slots]
+                properties:
+                  operation_id:
+                    type: string
+                  booking_id:
+                    type: string
+                  patient_id:
+                    type: string
+                  doctor_day_id:
+                    type: string
+                  slots:
+                    type: integer
+      examples:
+        - payload:
+            specversion: "1.0"
+            id: 01a25b14-1b54-732b-adab-482db69eacf3
+            source: /clinic/web
+            type: coverage.requested
+            subject: op-5b7f47193ab14fd7ac08
+            time: "2026-12-09T13:52:54.100196+00:00"
+            datacontenttype: application/json
+            entityversion: 1
+            data:
+              operation_id: op-5b7f47193ab14fd7ac08
+              booking_id: bk-4b7a29c4a5a9413cb1c1
+              patient_id: p-1001
+              doctor_day_id: dd-main
+              slots: 1
+    CoverageApproved:
+      name: coverage.approved
+      title: Страхова зарезервувала покриття; запис confirmed
+      headers:
+        $ref: "#/components/schemas/KafkaHeaders"
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: coverage.approved
+              data:
+                $ref: "#/components/schemas/CoverageResult"
+    CoverageRejected:
+      name: coverage.rejected
+      title: Перевірка завершилась невдачею (відмова страхової або утримання вже не діє)
+      headers:
+        $ref: "#/components/schemas/KafkaHeaders"
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: coverage.rejected
+              data:
+                $ref: "#/components/schemas/CoverageResult"
+    Quarantined:
+      name: quarantined
+      title: Повідомлення в карантині
+      headers:
+        type: object
+        required: [dlq-reason, dlq-attempts, dlq-source, dlq-time]
+        properties:
+          dlq-reason:
+            type: string
+            description: "`insurer-unavailable:<причина>`, `malformed`, `unknown-operation`"
+          dlq-attempts:
+            type: string
+            description: Скільки разів викликали страхову
+          dlq-source:
+            type: string
+            description: topic/partition/offset початкового повідомлення
+          dlq-time:
+            type: string
+            format: date-time
+      payload:
+        description: Початкове значення без змін (зазвичай CloudEvent; для `malformed` — довільні байти)
+    Notification:
+      name: notification
+      title: Сповіщення користувачу
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                enum: [coverage.approved, coverage.rejected, booking.cancelled, demo.message]
+              subject:
+                description: id користувача
+              entityversion:
+                description: Позиція у стрічці користувача
+              data:
+                type: object
+                required: [user_id, position, notification_id, kind, payload, created_at]
+                properties:
+                  user_id:
+                    type: string
+                  position:
+                    type: integer
+                    description: Зростає в межах користувача (О5.3)
+                  notification_id:
+                    type: string
+                    format: uuid
+                  kind:
+                    type: string
+                  payload:
+                    type: object
+                  created_at:
+                    type: string
+                    format: date-time
+    SessionRevoked:
+      name: session.revoked
+      title: Вихід — сесію знищено (подія з маршруту POST /v1/auth/logout, та сама транзакція)
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: session.revoked
+              subject:
+                description: id користувача
+              data:
+                type: object
+                required: [user_id, session]
+                properties:
+                  user_id:
+                    type: string
+                  session:
+                    type: string
+                    description: sha256 токена сесії (не секрет); з'єднання з квитком цієї сесії закриваються
+    Ready:
+      name: ready
+      title: З'єднання прийнято й зареєстровано
+      contentType: application/json
+      payload:
+        type: object
+        required: [type, instance, connection, heartbeat_s]
+        properties:
+          type:
+            const: ready
+          instance:
+            type: string
+            description: gateway-a або gateway-b
+          connection:
+            type: string
+          heartbeat_s:
+            type: number
+      examples:
+        - payload: {type: ready, instance: gateway-a, connection: 3f2a91c0d4e7, heartbeat_s: 20}
+    NotificationFrame:
+      name: notification-frame
+      title: Сповіщення (та сама форма, що в GET /v1/me/notifications)
+      contentType: application/json
+      payload:
+        type: object
+        required: [type, position, id, kind, payload, created_at]
+        properties:
+          type:
+            const: notification
+          position:
+            type: integer
+            description: Суцільна позиція; ≤ курсора — повтор, > курсор + 1 — прогалина (дочитати зі стрічки)
+          id:
+            type: string
+            format: uuid
+          kind:
+            type: string
+          payload:
+            type: object
+          created_at:
+            type: string
+            format: date-time
+      examples:
+        - payload:
+            type: notification
+            position: 4
+            id: 01a25b2d-7c3e-7f10-9a41-3d2c1b0a9f88
+            kind: coverage.approved
+            payload: {operation_id: op-5b7f47193ab14fd7ac08, status: succeeded, booking_id: bk-4b7a29c4a5a9413cb1c1}
+            created_at: "2026-12-09T13:52:57.300000+00:00"
+    Ping:
+      name: ping
+      title: Контрольний сигнал шлюзу (Д5.5)
+      contentType: application/json
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type:
+            const: ping
+          time:
+            type: number
+    Pong:
+      name: pong
+      title: Відповідь клієнта на ping
+      contentType: application/json
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type:
+            const: pong
+
+  schemas:
+    CloudEvent:
+      type: object
+      required: [specversion, id, source, type, subject, time, datacontenttype, entityversion, data]
+      properties:
+        specversion:
+          const: "1.0"
+        id:
+          type: string
+          format: uuid
+          description: Стабільний ідентифікатор події (UUIDv7). Повторна публікація й повтор із карантину зберігають його
+        source:
+          const: /clinic/web
+        type:
+          type: string
+        subject:
+          type: string
+          description: Ідентифікатор сутності (він же ключ повідомлення Kafka)
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          const: application/json
+        entityversion:
+          type: integer
+          description: Версія сутності на момент події (розширення CloudEvents)
+        data:
+          type: object
+    CoverageResult:
+      type: object
+      required: [operation_id, booking_id, status]
+      properties:
+        operation_id:
+          type: string
+        booking_id:
+          type: string
+        status:
+          enum: [succeeded, failed]
+        booking_status:
+          enum: [confirmed, cancelled, expired]
+        coverage_id:
+          type: string
+          description: Резервування покриття у страховій (effect_id)
+        reason:
+          type: string
+          description: "Для failed: policy-rejected, hold-expired, booking-<стан>"
+        detail:
+          type: string
+    KafkaHeaders:
+      type: object
+      properties:
+        content-type:
+          const: application/cloudevents+json
+        ce_id:
+          type: string
+        ce_type:
+          type: string

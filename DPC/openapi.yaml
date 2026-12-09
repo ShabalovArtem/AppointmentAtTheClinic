@@ -2,6 +2,7 @@
 # Кол-центр подає запит на запис; запит потрапляє в обмежену чергу, обробник перевіряє поліс
 # у страховій і займає слоти дня лікаря (doctor_day).
 # x-course позначає ролі для засобу перевірки: receiver, request-state, resource-state.
+# Маршрути ЛР5-6 (/v1/panel, /v1/panel/batch, /v1/coordinator, /v1/history) додаються разом із реалізацією.
 # "{uuid}" у прикладі стає новим ідентифікатором у кожному запиті.
 openapi: 3.1.0
 info:
@@ -472,8 +473,9 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 5000000
             default: 1000000
-          description: Кількість пацієнтів
+          description: Кількість пацієнтів (до 5·10^6 - близько 7 с в одному процесі)
         - name: workers
           in: query
           schema:
@@ -485,6 +487,8 @@ paths:
           in: query
           schema:
             type: integer
+            minimum: 0
+            maximum: 2147483648
             default: 42
           description: Зерно; значення залежить від номера пацієнта, а не процесу
       responses:
@@ -509,8 +513,12 @@ paths:
                     type: integer
                   wall_s:
                     type: number
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /v1/reports/main/refresh:
     post:
@@ -561,6 +569,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/Unavailable"
   /v1/reports/main:
@@ -641,67 +651,17 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ReportRow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/Unavailable"
 
-  /v1/panel:
-    get:
-      operationId: getPanel
-      summary: Фіналізовані вікна потокової задачі
-      responses:
-        "200":
-          description: Вікна
-          content:
-            application/json:
-              schema:
-                type: object
-  /v1/panel/batch:
-    get:
-      operationId: getPanelBatch
-      summary: Ті самі вікна, пакетний розрахунок
-      responses:
-        "200":
-          description: Вікна
-          content:
-            application/json:
-              schema:
-                type: object
-
-  /v1/coordinator:
-    get:
-      operationId: getCoordinator
-      summary: Власник ролі й покоління
-      responses:
-        "200":
-          description: Власник
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  owner:
-                    type:
-                      - string
-                      - "null"
-                  generation:
-                    type:
-                      - integer
-                      - "null"
-  /v1/history:
-    get:
-      operationId: getHistory
-      summary: Історія операцій ресурсу
-      responses:
-        "200":
-          description: Історія
-          content:
-            application/json:
-              schema:
-                type: object
 
 components:
   securitySchemes:
@@ -1018,6 +978,12 @@ components:
         Retry-After:
           schema:
             type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    BadGateway:
+      description: Залежність (запускач задач Spark) відхилила запит
       content:
         application/problem+json:
           schema:

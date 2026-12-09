@@ -15,6 +15,17 @@ web:
     - Д2.5   # повторне скасування не повертає слоти вдруге
     - Д2.6   # межі ресурсів: 503 з Retry-After
     - Д3.3   # обмеження спроб входу (LOGIN_ATTEMPTS)
+    - О4.4   # відновлення: publisher_before_send, after_external_before_commit
+    - О4.5   # клієнт: запуск перевірки поліса й опитування з Retry-After
+    - Д4.1   # CloudEvents 1.0 (структурний режим, розширення entityversion)
+    - Д4.2   # AsyncAPI 3.0: web/asyncapi.yaml
+    - Д4.4   # N спроб із паузою, карантин domain-events.dlq, повтор зі збереженим id
+    - О5.3   # стрічка ?after= і /head, відновлення без пропусків і повторів; зупинка шлюзу
+    - О5.4   # клієнт: квиток, сповіщення наживо, історія, перепідключення й дочитування
+    - Д5.5   # ping кожні 20 с < proxy_read_timeout 60 с; без pong 45 с — закриття 4000
+    - Д5.6   # буфер з'єднання SEND_BUFFER=64 кадри; переповнення — 1013, дочитування з історії
+    - Д5.7   # least_conn: 20 з'єднань до й після перезапуску шлюзу
+    - Д5.8   # строк зберігання стрічки; застарілий курсор — 410
   # Користувачі для засобу: --user reader=patient1:patient-pass --user reader2=patient2:patient-pass
   #                         --user staff=registrar:registrar-pass
   role_names:
@@ -26,6 +37,18 @@ web:
   gateways:
     - "ws://localhost:8091"
     - "ws://localhost:8092"
+  notifications:
+    # квиток: POST /v1/ws-tickets (30 с, один раз) -> ws://localhost:8080/v1/ws?ticket=…, Origin http://localhost:8081
+    origin: "http://localhost:8081"
+    ticket_ttl_s: 30
+    close_on_logout: 1008
+    slow_consumer_close: 1013
+    heartbeat_s: 20
+    proxy_read_timeout_s: 60
+    send_buffer: 64           # кадрів на з'єднання (SEND_BUFFER)
+    retention_h: 720          # NOTIFICATION_RETENTION_H; курсор до межі видалення — 410
+    # сповіщення без предметної дії (для перевірок):
+    generate: "docker compose exec app-a python -m app.feedtool send <user_id> <n>"
   services:
     nginx: nginx
     app-a: app-a
@@ -41,7 +64,17 @@ web:
     route: route
     status: status
     duration: duration_ms
+  asyncapi: web/asyncapi.yaml
+  simulator: "http://localhost:8090"   # страхова: POST /coverage, GET /effects?key=<id операції>
   simulator_down: "/admin/unavailable?seconds={seconds}"
+  long_operation:
+    # x-course: long-operation приймає лише власний запис held: спершу main (POST /v1/bookings), далі id з відповіді
+    needs: main
+    effect_key: operation_id   # ключ постачальника = id операції
+  quarantine:
+    topic: domain-events.dlq
+    attempts: 5               # WORKER_ATTEMPTS
+    replay: "docker compose exec worker python -m app.dlq replay"
   rate_limit: 120   # Д2.1: змінювальних запитів на хвилину на користувача (RATE_LIMIT_PER_MIN)
 
 dpc:
@@ -81,6 +114,7 @@ dpc:
   compute:
     tolerance: 1.0e-6
     bench_n: 20000000
+    cancel_n: 30000000  # Д2.6: асинхронний розрахунок на ~5 с (одна частина), щоб устигнути скасувати
     modes:
       param: mode
       values:

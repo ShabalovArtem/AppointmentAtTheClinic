@@ -1,0 +1,129 @@
+{
+  "passed": 6,
+  "total": 6,
+  "checks": [
+    {
+      "check": "недоступність: N спроб із паузою, далі операція pending з причиною",
+      "ok": true,
+      "evidence": {
+        "operation": {
+          "id": "op-b1cab420ceee4e4096fd",
+          "kind": "coverage-check",
+          "status": "pending",
+          "version": 3,
+          "booking_id": "bk-ab03cd7ff35d4251aab3",
+          "result": null,
+          "error": {
+            "code": "quarantined",
+            "detail": "the insurer is unavailable; the check will be retried from quarantine",
+            "reason": "http-503"
+          },
+          "attempts": 5,
+          "created_at": "2026-12-09T13:56:43.982175+00:00",
+          "updated_at": "2026-12-09T13:56:53.061734+00:00"
+        },
+        "pauses_s": [
+          2.0,
+          2.0,
+          2.0,
+          2.94
+        ],
+        "seconds": 10.1
+      }
+    },
+    {
+      "check": "подія в domain-events.dlq: той самий id, причина й кількість спроб",
+      "ok": true,
+      "evidence": [
+        {
+          "offset": 0,
+          "partition": 0,
+          "key": "op-b1cab420ceee4e4096fd",
+          "event_id": "01a25b17-9d50-77b2-aade-400b2e1a6f31",
+          "type": "coverage.requested",
+          "headers": {
+            "dlq-reason": "insurer-unavailable:http-503",
+            "dlq-attempts": "5",
+            "dlq-source": "domain-events/2/16",
+            "dlq-time": "2026-12-09T13:56:53.058488+00:00"
+          }
+        }
+      ]
+    },
+    {
+      "check": "отруйне повідомлення — одразу в карантин (malformed)",
+      "ok": true,
+      "evidence": [
+        {
+          "offset": 1,
+          "partition": 0,
+          "key": "poison-7393aa06",
+          "event_id": null,
+          "type": null,
+          "headers": {
+            "dlq-reason": "malformed",
+            "dlq-attempts": "0",
+            "dlq-source": "domain-events/0/30",
+            "dlq-time": "2026-12-09T13:56:58.534525+00:00"
+          }
+        }
+      ]
+    },
+    {
+      "check": "після отруйного повідомлення обробник працює далі",
+      "ok": true,
+      "evidence": "succeeded"
+    },
+    {
+      "check": "повторне оброблення з карантину зберігає id події; ефект один",
+      "ok": true,
+      "evidence": {
+        "replayed": [
+          {
+            "offset": 0,
+            "partition": 0,
+            "key": "op-b1cab420ceee4e4096fd",
+            "event_id": "01a25b17-9d50-77b2-aade-400b2e1a6f31",
+            "type": "coverage.requested",
+            "headers": {
+              "dlq-reason": "insurer-unavailable:http-503",
+              "dlq-attempts": "5",
+              "dlq-source": "domain-events/2/16",
+              "dlq-time": "2026-12-09T13:56:53.058488+00:00"
+            }
+          },
+          {
+            "offset": 1,
+            "partition": 0,
+            "key": "poison-7393aa06",
+            "event_id": null,
+            "type": null,
+            "headers": {
+              "dlq-reason": "malformed",
+              "dlq-attempts": "0",
+              "dlq-source": "domain-events/0/30",
+              "dlq-time": "2026-12-09T13:56:58.534525+00:00"
+            }
+          },
+          {
+            "command": "replay",
+            "count": 2
+          }
+        ],
+        "final": "succeeded",
+        "state": "confirmed, effect ['ins-08df2cc8c3']",
+        "processed_event_id": [
+          "01a25b17-9d50-77b2-aade-400b2e1a6f31"
+        ],
+        "original_event_id": "01a25b17-9d50-77b2-aade-400b2e1a6f31"
+      }
+    },
+    {
+      "check": "отруйне повідомлення після повтору знову в карантині (потрібен ручний розбір)",
+      "ok": true,
+      "evidence": [
+        2
+      ]
+    }
+  ]
+}

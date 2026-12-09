@@ -29,6 +29,7 @@ from . import config
 from .problems import Problem
 
 CREATE_BOOKING = "create_booking"
+COVERAGE_CHECK = "coverage_check"  # ЛР4: запуск перевірки поліса (довга операція)
 
 
 def fingerprint(payload: dict[str, Any]) -> str:

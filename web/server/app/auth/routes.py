@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request, Response
 
 from . import attempts, passwords
 from .. import db
+from .. import tickets
 from ..jsonlog import log
 from ..problems import Problem
 from . import sessions
@@ -49,10 +50,12 @@ async def login(body: Credentials, request: Request, response: Response) -> dict
     return _session_reply(response, session, user)
 
 
-@router.post("/auth/logout", status_code=204)
+@router.post("/auth/logout", status_code=204, response_class=Response)  # без тіла й без Content-Type
 async def logout(user: User, token: BearerToken) -> None:
-    async with db.connection() as conn:
+    # О5.1: сигнал шлюзам — у тій самій транзакції; з'єднання цієї сесії закриються кодом 1008
+    async with db.connection() as conn, conn.transaction():
         await sessions.destroy(conn, token)
+        await tickets.revoke(conn, user["id"], token)
     log("auth.logout", user_id=user["id"])
 
 

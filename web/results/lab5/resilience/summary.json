@@ -1,0 +1,135 @@
+{
+  "passed": 7,
+  "total": 7,
+  "checks": [
+    {
+      "check": "черга не перевищує межу; переповнення — закриття 1013",
+      "ok": true,
+      "evidence": {
+        "overflow": [
+          {
+            "time": "2026-12-09T15:26:43.121+00:00",
+            "instance": "gateway-a",
+            "event": "ws.overflow",
+            "connection": "623935882f22",
+            "user_id": "p-87665449d374",
+            "queued": 64,
+            "limit": 64,
+            "sent": 30
+          }
+        ],
+        "closed": [
+          {
+            "time": "2026-12-09T15:26:45.122+00:00",
+            "instance": "gateway-a",
+            "event": "ws.closed",
+            "connection": "623935882f22",
+            "user_id": "p-87665449d374",
+            "code": 1013,
+            "reason": "slow-consumer",
+            "sent": 30,
+            "peak_queue": 64,
+            "seconds": 2.9,
+            "connections": 0
+          }
+        ],
+        "client": {
+          "phase": "done",
+          "instance": "gateway-a",
+          "got": 29,
+          "end": [
+            null,
+            "eof"
+          ]
+        }
+      }
+    },
+    {
+      "check": "після нового підключення клієнт дочитав усі 400 сповіщень з історії",
+      "ok": true,
+      "evidence": {
+        "count": 400,
+        "last": 400
+      }
+    },
+    {
+      "check": "20 з'єднань через least_conn розподілено між шлюзами",
+      "ok": true,
+      "evidence": {
+        "by_ready": {
+          "gateway-b": 10,
+          "gateway-a": 10
+        },
+        "by_gateway": {
+          "gateway-a": 10,
+          "gateway-b": 10
+        }
+      }
+    },
+    {
+      "check": "після перезапуску gateway-b його клієнти перейшли на gateway-a; з'єднання gateway-a не переносяться",
+      "ok": true,
+      "evidence": {
+        "reconnected": 10,
+        "close_codes": [
+          1012
+        ],
+        "gateway_a_kept": true,
+        "by_ready": {
+          "gateway-a": 20
+        },
+        "by_gateway": {
+          "gateway-a": 20,
+          "gateway-b": 0
+        }
+      }
+    },
+    {
+      "check": "нові 20 з'єднань least_conn спрямовує на gateway-b, доки розподіл не вирівняється",
+      "ok": true,
+      "evidence": {
+        "new_by_ready": {
+          "gateway-b": 20
+        },
+        "by_gateway": {
+          "gateway-a": 20,
+          "gateway-b": 20
+        }
+      }
+    },
+    {
+      "check": "живе з'єднання через nginx відкрите довше за proxy_read_timeout (60 с) завдяки ping/pong",
+      "ok": true,
+      "evidence": {
+        "open_s": 80.0,
+        "pings_at_s": [
+          20.0,
+          40.0,
+          60.0,
+          80.0
+        ]
+      }
+    },
+    {
+      "check": "мовчазне з'єднання шлюз закриває кодом 4000 (немає pong 45 с)",
+      "ok": true,
+      "evidence": {
+        "closed": [
+          {
+            "time": "2026-12-09T15:28:53.312+00:00",
+            "instance": "gateway-a",
+            "event": "ws.closed",
+            "connection": "f41cb7a48f2a",
+            "user_id": "p-0f1cf90b886c",
+            "code": 4000,
+            "reason": "heartbeat-timeout",
+            "sent": 3,
+            "peak_queue": 1,
+            "seconds": 60.0,
+            "connections": 0
+          }
+        ]
+      }
+    }
+  ]
+}

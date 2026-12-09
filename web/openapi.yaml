@@ -2,7 +2,9 @@
 #   - Службові маршрути (/health ... /v1/ws) — як у комплекті курсу.
 #   - x-course: main, list, object, update, cancel, staff-action, long-operation — для засобу перевірки.
 #   - Приклади main: normal (dd-main), scarce (dd-one, x-capacity: 1), missing; значення є в
-#     ../migrations/900_clinic_seed.sql. Позначки «ЛР2/ЛР3/ЛР4» — маршрути наступних робіт.
+#     ../migrations/900_clinic_seed.sql. Позначки «ЛР2/ЛР3/ЛР4» — робота, у якій маршрут з'явився.
+#   - ЛР5: квиток /v1/ws-tickets, канал /v1/ws (шлюзи), стрічка /v1/me/notifications і межа .../head;
+#     кадри каналу й події топіка notifications — у asyncapi.yaml.
 #   - Користувач — токен входу (bearerAuth).
 openapi: 3.1.0
 info:
@@ -184,6 +186,9 @@ paths:
         - auth
       operationId: logout
       summary: Вихід — сесію знищено на сервері, токен одразу не діє на обох екземплярах
+      description: |
+        ЛР5: у тій самій транзакції — подія `session.revoked` (outbox → топік notifications); шлюзи закривають
+        з'єднання WebSocket цієї сесії кодом 1008. Інші сесії користувача не зачіпаються.
       responses:
         "204":
           description: Вихід виконано
@@ -492,18 +497,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
   /v1/bookings/{id}/cancel:
@@ -530,6 +541,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
   /v1/doctor-days:
@@ -560,7 +573,13 @@ paths:
           $ref: "#/components/responses/Unavailable"
   /v1/doctor-days/{id}/close:
     parameters:
-      - $ref: "#/components/parameters/Id"
+      - name: id
+        in: path
+        required: true
+        description: День лікаря; приклад - тестовий день web-staff (закриття повторюване, повтор - той самий стан)
+        schema:
+          type: string
+        example: web-staff
     post:
       tags:
         - bookings
@@ -587,6 +606,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
   /v1/bookings/{id}/coverage-checks:
@@ -597,6 +618,12 @@ paths:
         - bookings
       operationId: startCoverageCheck
       summary: "ЛР4: перевірка поліса у страховій (зовнішня система, довга операція)"
+      description: |
+        Одна транзакція: ключ ідемпотентності, операція `pending` і подія `coverage.requested` у таблиці вихідних подій.
+        Страхову викликає обробник (worker) з ключем = id операції. Успіх — запис `confirmed`;
+        відмова страхової — запис `cancelled` (`cancel_reason: coverage-rejected`), слоти повертаються.
+        Повтор із тим самим ключем повертає ту саму операцію (`Idempotent-Replayed: true`); той самий ключ для
+        іншого запису — 422. Перевірити можна лише власний запис `held`, утримання якого ще діє.
       x-course: long-operation
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -606,12 +633,13 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
             examples:
               normal:
                 value: {}
       responses:
         "202":
-          description: Операцію прийнято
+          description: Операцію прийнято (лише прийнято, не виконано)
           headers:
             Location:
               schema:
@@ -623,6 +651,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Operation"
+              examples:
+                accepted:
+                  value:
+                    id: op-5b7f47193ab14fd7ac08
+                    kind: coverage-check
+                    status: pending
+                    version: 1
+                    booking_id: bk-4b7a29c4a5a9413cb1c1
+                    result: null
+                    error: null
+                    attempts: 0
+                    created_at: "2026-12-09T13:52:54.100196+00:00"
+                    updated_at: "2026-12-09T13:52:54.100196+00:00"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -630,7 +673,20 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          description: |
+            Запис не в стані held (`booking-not-held`), утримання сплило (`hold-expired`), перевірку цього запису вже
+            запущено (`coverage-check-exists`, поля `operation_id` і `operation_url`) або ключ ще обробляється
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -640,10 +696,20 @@ paths:
         - operations
       operationId: getOperation
       summary: Стан довгої операції, доступний лише власнику
+      description: |
+        Стани: pending -> running -> succeeded | failed (версія зростає з кожним переходом). Незавершена операція
+        має `Retry-After`; клієнт опитує не частіше. `ETag` — версія; `If-None-Match` з поточною версією — 304.
+        Якщо страхова довго недоступна, подія йде в карантин, а операція лишається `pending` з `error.code: quarantined`.
       parameters:
         - name: op
           in: path
           required: true
+          schema:
+            type: string
+          example: op-5b7f47193ab14fd7ac08
+        - name: If-None-Match
+          in: header
+          required: false
           schema:
             type: string
       responses:
@@ -652,10 +718,47 @@ paths:
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
+            ETag:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Operation"
+              examples:
+                succeeded:
+                  value:
+                    id: op-5b7f47193ab14fd7ac08
+                    kind: coverage-check
+                    status: succeeded
+                    version: 3
+                    booking_id: bk-4b7a29c4a5a9413cb1c1
+                    result:
+                      booking_id: bk-4b7a29c4a5a9413cb1c1
+                      booking_status: confirmed
+                      coverage_id: ins-5f7586b853
+                    error: null
+                    attempts: 1
+                    created_at: "2026-12-09T13:52:54.100196+00:00"
+                    updated_at: "2026-12-09T13:52:57.300000+00:00"
+                failed:
+                  value:
+                    id: op-0a849e57965c47b594a8
+                    kind: coverage-check
+                    status: failed
+                    version: 3
+                    booking_id: bk-ca22eeabfeba4bd29e8d
+                    result:
+                      booking_id: bk-ca22eeabfeba4bd29e8d
+                      booking_status: cancelled
+                      reason: policy-rejected
+                      detail: поліс не покриває цей вид прийому
+                    error: null
+                    attempts: 1
+                    created_at: "2026-12-09T13:58:54.100196+00:00"
+                    updated_at: "2026-12-09T13:58:58.300000+00:00"
+        "304":
+          description: Версія не змінилась (If-None-Match)
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -663,71 +766,23 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
-  /v1/me/notifications:
-    get:
-      tags:
-        - notifications
-      operationId: listNotifications
-      summary: Стрічка сповіщень після позиції
-      parameters:
-        - name: after
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-        - $ref: "#/components/parameters/Limit"
-      responses:
-        "200":
-          description: Сповіщення з позиціями, що зростають
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - items
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Notification"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "410":
-          $ref: "#/components/responses/Gone"
-        "503":
-          $ref: "#/components/responses/Unavailable"
-  /v1/me/notifications/head:
-    get:
-      tags:
-        - notifications
-      operationId: getNotificationsHead
-      summary: Поточна найбільша позиція стрічки
-      responses:
-        "200":
-          description: Позиція
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - position
-                properties:
-                  position:
-                    type: integer
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "503":
-          $ref: "#/components/responses/Unavailable"
   /v1/ws-tickets:
     post:
       tags:
         - notifications
       operationId: createWsTicket
-      summary: Одноразовий квиток для WebSocket
+      summary: Одноразовий квиток для підключення WebSocket (ЛР5)
+      description: |
+        Квиток — 256 випадкових біт, дійсний 30 с (`TICKET_TTL_S`) і ОДИН раз; прив'язаний до сесії входу, з якої
+        видано. Браузерний `new WebSocket()` не передає Authorization, а довгий токен в адресі потрапив би в журнали.
       responses:
         "201":
           description: Квиток
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
@@ -741,20 +796,139 @@ paths:
                   expires_at:
                     type: string
                     format: date-time
+                  url:
+                    type: string
+              example:
+                ticket: Zf1oQ2k7cE3x9uYwTb4sVnR8aLpD6hJmKq0iGtW5XyA
+                expires_at: "2026-12-09T15:00:30.120000+00:00"
+                url: /v1/ws
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/me/notifications:
+    get:
+      tags:
+        - notifications
+      operationId: listNotifications
+      summary: Стрічка сповіщень після позиції (ЛР5)
+      description: |
+        Сповіщення користувача з позицією > `after` за зростанням. Позиції суцільні (1, 2, 3, …): повтор
+        відкидається за позицією, прогалина дочитується звідси. Протокол клієнта: підключитися до /v1/ws (кадр
+        ready) → накопичувати живі кадри → прочитати межу (/head) → читати цей маршрут від курсора до межі →
+        застосувати накопичені з позицією > курсора. Історія старша за `NOTIFICATION_RETENTION_H` видаляється:
+        курсор `after` < `trimmed` — 410 (Д5.8); клієнт завантажує актуальний стан і продовжує з `trimmed`.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: Остання застосована позиція (курсор); 0 — з початку
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Сповіщення з позиціями, що зростають
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - head
+                  - next_after
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+                  head:
+                    type: integer
+                    description: Межа на момент читання
+                  next_after:
+                    type: integer
+                    description: Курсор для наступної сторінки
+              example:
+                items:
+                  - position: 4
+                    id: 01a25b2d-7c3e-7f10-9a41-3d2c1b0a9f88
+                    kind: coverage.approved
+                    payload:
+                      operation_id: op-5b7f47193ab14fd7ac08
+                      status: succeeded
+                      booking_id: bk-4b7a29c4a5a9413cb1c1
+                      booking_status: confirmed
+                      coverage_id: ins-5f7586b853
+                    created_at: "2026-12-09T13:52:57.300000+00:00"
+                head: 4
+                next_after: 4
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/me/notifications/head:
+    get:
+      tags:
+        - notifications
+      operationId: getNotificationsHead
+      summary: Межа стрічки — остання зафіксована позиція (ЛР5)
+      description: Читати ПІСЛЯ кадру ready каналу /v1/ws; усе пізніше за межу дійде каналом.
+      responses:
+        "200":
+          description: Межа й межа видалення
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - position
+                  - trimmed
+                properties:
+                  position:
+                    type: integer
+                    description: Остання зафіксована позиція (0 — сповіщень ще не було)
+                  trimmed:
+                    type: integer
+                    description: Позиції до цієї включно видалено за строком зберігання (Д5.8)
+              example:
+                position: 12
+                trimmed: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /v1/ws:
     get:
       tags:
         - notifications
       operationId: openNotificationChannel
-      summary: Канал сповіщень WebSocket через шлюз
-      description: Квиток передається в `?ticket=`. `Origin` — лише походження клієнта. Формат кадрів описано тут або 
-        в AsyncAPI.
+      summary: Канал сповіщень WebSocket через шлюз (ЛР5)
+      description: |
+        nginx (`location = /v1/ws`, least_conn) веде на gateway-a або gateway-b. До прийняття з'єднання шлюз
+        перевіряє `Origin` (лише клієнт, http://localhost:8081) і погашає квиток; інакше — 403 на рукостисканні.
+        Кадри сервера: `ready`, `notification`, `ping`; кадр клієнта: `pong` (формат — asyncapi.yaml, канал ws).
+        Коди закриття: 1008 — сесію завершено (вихід або строк); 1013 — переповнено буфер з'єднання (клієнт не
+        встигав читати) або шлюз ще не читає брокер; 4000 — немає pong 45 с; 1012 — шлюз зупиняється.
       security: []
       parameters:
         - name: ticket
@@ -764,7 +938,7 @@ paths:
             type: string
       responses:
         "101":
-          description: З'єднання встановлено (WebSocket)
+          description: З'єднання встановлено (WebSocket); перший кадр — ready
         "403":
           $ref: "#/components/responses/Forbidden"
 
@@ -978,7 +1152,13 @@ components:
           enum:
             - patient
             - day-closed
+            - coverage-rejected
             - null
+        coverage_id:
+          type:
+            - string
+            - "null"
+          description: "ЛР4: резервування покриття у страховій (після успішної перевірки поліса)"
     BookingCreate:
       type: object
       additionalProperties: false
@@ -1049,11 +1229,20 @@ components:
       type: object
       required:
         - id
+        - kind
         - status
         - version
+        - booking_id
+        - result
+        - created_at
+        - updated_at
       properties:
         id:
           type: string
+        kind:
+          type: string
+          enum:
+            - coverage-check
         status:
           type: string
           enum:
@@ -1063,22 +1252,48 @@ components:
             - failed
         version:
           type: integer
+        booking_id:
+          type: string
         result:
+          description: |
+            succeeded — booking_id, booking_status (confirmed), coverage_id; failed — booking_id, reason
+            (policy-rejected | hold-expired | booking-<стан>), detail, booking_status
           type:
             - object
             - "null"
+        error:
+          description: Тимчасова проблема незавершеної операції (code quarantined, reason)
+          type:
+            - object
+            - "null"
+        attempts:
+          type: integer
+          description: Скільки разів обробник звертався до страхової
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     Notification:
       type: object
       required:
         - position
+        - id
         - kind
         - payload
         - created_at
       properties:
         position:
           type: integer
+          minimum: 1
+          description: Позиція в стрічці користувача; суцільна, зростає
+        id:
+          type: string
+          format: uuid
         kind:
           type: string
+          description: coverage.approved, coverage.rejected, booking.cancelled (demo.message — лише досліди)
         payload:
           type: object
         created_at:

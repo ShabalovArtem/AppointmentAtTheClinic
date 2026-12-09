@@ -49,6 +49,27 @@ CLEANUP_BATCH = _int("CLEANUP_BATCH", 500)
 INVARIANT_GAP_MS = _int("INVARIANT_GAP_MS", 0)  # pause between read and write in INVARIANT_MODE=unprotected
 RATE_LIMIT_PER_MIN = _int("RATE_LIMIT_PER_MIN", 120)
 
+# lab 4: long operation, outbox publisher, event handler, simulator "insurance"
+EXTERNAL_ROUTE = os.environ.get("EXTERNAL_ROUTE", "/coverage")
+EXTERNAL_TIMEOUT_S = _float("EXTERNAL_TIMEOUT_S", 10.0)  # longer than the slowest answer of the simulator (6 s)
+OPERATION_RETRY_AFTER_S = _int("OPERATION_RETRY_AFTER_S", 2)  # Retry-After of 202 and of an unfinished operation
+PUBLISH_BATCH = _int("PUBLISH_BATCH", 100)
+PUBLISH_IDLE_MS = _int("PUBLISH_IDLE_MS", 200)  # pause of the publisher when the outbox is empty
+OUTBOX_RETENTION_H = _int("OUTBOX_RETENTION_H", 168)  # published outbox rows are deleted after this
+WORKER_ATTEMPTS = _int("WORKER_ATTEMPTS", 5)  # D4.4: calls to the provider before the quarantine
+WORKER_BACKOFF_S = _float("WORKER_BACKOFF_S", 1.0)  # first pause; doubles, jitter, at least Retry-After
+WORKER_BACKOFF_CAP_S = _float("WORKER_BACKOFF_CAP_S", 8.0)
+EXPIRY_S = _int("EXPIRY_S", 15)  # how often held bookings past expires_at become expired
+
+# lab 5: WebSocket tickets, gateways, the notification feed
+TICKET_TTL_S = _int("TICKET_TTL_S", 30)  # one-time ticket for GET /v1/ws
+HEARTBEAT_S = _float("HEARTBEAT_S", 20.0)  # D5.5: ping period; shorter than nginx proxy_read_timeout (60 s)
+HEARTBEAT_TIMEOUT_S = _float("HEARTBEAT_TIMEOUT_S", 45.0)  # no pong this long -> the connection is dead
+SEND_BUFFER = _int("SEND_BUFFER", 64)  # D5.6: frames queued for one connection; more -> close 1013
+READY_WAIT_S = _float("READY_WAIT_S", 5.0)  # a new connection waits this long for the broker reader
+FEED_LIMIT_MAX = _int("FEED_LIMIT_MAX", 100)
+NOTIFICATION_RETENTION_H = _int("NOTIFICATION_RETENTION_H", 720)  # D5.8: older feed rows are deleted
+
 PROBLEM_BASE = os.environ.get("PROBLEM_BASE", "https://example.edu/problems/")
 
 FAULTS = os.environ.get("FAULTS", "off") == "on"

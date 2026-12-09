@@ -9,7 +9,7 @@
   {
     "check": "сесія відновлюється після перезавантаження сторінки",
     "ok": true,
-    "evidence": "пацієнт · lab3c-0eb78-000 · p-0c878d43228a"
+    "evidence": "пацієнт · lab3c-52738-000 · p-1ddd7da9bedc"
   },
   {
     "check": "вихід: токен видалено в клієнті й не діє на сервері",
@@ -26,7 +26,7 @@
   {
     "check": "клієнт підставив запис іншого пацієнта",
     "ok": true,
-    "evidence": "bk-b8da9a529dde47b480ba"
+    "evidence": "bk-429982302db34559af69"
   },
   {
     "check": "чужий і відсутній запис — однаковий 404",
@@ -34,13 +34,13 @@
     "evidence": [
       [
         "Чужий запис",
-        "lab3c-6e62e-000",
+        "lab3c-db5ac-000",
         "404",
         "Booking not found"
       ],
       [
         "Відсутній запис",
-        "lab3c-6e62e-000",
+        "lab3c-db5ac-000",
         "404",
         "Booking not found"
       ]
@@ -51,7 +51,7 @@
     "ok": true,
     "evidence": [
       "Зміна власника, стану й версії",
-      "lab3c-6e62e-000",
+      "lab3c-db5ac-000",
       "422",
       "Invalid request data"
     ]
@@ -61,7 +61,7 @@
     "ok": true,
     "evidence": [
       "Функція персоналу",
-      "lab3c-6e62e-000",
+      "lab3c-db5ac-000",
       "403",
       "Only registry staff may do this"
     ]
@@ -96,7 +96,7 @@
     "ok": true,
     "evidence": {
       "held": 1,
-      "user": "пацієнт · lab3c-6e62e-000 · p-97ddc6ef579f"
+      "user": "пацієнт · lab3c-db5ac-000 · p-7c16ee23a787"
     }
   },
   {
@@ -118,7 +118,7 @@
   {
     "check": "сесія жертви не постраждала",
     "ok": true,
-    "evidence": "lab3c-6e62e-000"
+    "evidence": "lab3c-db5ac-000"
   },
   {
     "check": "сесію завершено на сервері: клієнт просить увійти знову",

@@ -1,0 +1,189 @@
+{
+  "passed": 16,
+  "total": 16,
+  "checks": [
+    {
+      "check": "без Idempotency-Key",
+      "ok": true,
+      "evidence": 400
+    },
+    {
+      "check": "202, Location, Retry-After",
+      "ok": true,
+      "evidence": {
+        "status": 202,
+        "location": "/v1/operations/op-9a19cccab6bb424bb7ab",
+        "retry_after": "2",
+        "body": {
+          "id": "op-9a19cccab6bb424bb7ab",
+          "kind": "coverage-check",
+          "status": "pending",
+          "version": 1,
+          "booking_id": "bk-0ace0e026da04e9e9298",
+          "result": null,
+          "error": null,
+          "attempts": 0,
+          "created_at": "2026-12-09T14:10:23.735881+00:00",
+          "updated_at": "2026-12-09T14:10:23.735881+00:00"
+        }
+      }
+    },
+    {
+      "check": "повтор із тим самим ключем через інший екземпляр — та сама операція",
+      "ok": true,
+      "evidence": {
+        "status": 202,
+        "id": "op-9a19cccab6bb424bb7ab",
+        "instance": "app-b"
+      }
+    },
+    {
+      "check": "той самий ключ для іншого запису — 422",
+      "ok": true,
+      "evidence": "https://example.edu/problems/idempotency-key-reused"
+    },
+    {
+      "check": "друга перевірка того самого запису іншим ключем — 409",
+      "ok": true,
+      "evidence": "https://example.edu/problems/coverage-check-exists"
+    },
+    {
+      "check": "чужа й відсутня операція — однаковий 404",
+      "ok": true,
+      "evidence": [
+        404,
+        404
+      ]
+    },
+    {
+      "check": "If-None-Match: та сама версія — 304, інша — 200",
+      "ok": true,
+      "evidence": {
+        "etag": "\"1\"",
+        "same": 304,
+        "other": 200
+      }
+    },
+    {
+      "check": "стани pending -> running -> кінцевий, версія 3",
+      "ok": true,
+      "evidence": {
+        "status": "succeeded",
+        "version": 3,
+        "result": {
+          "booking_id": "bk-0ace0e026da04e9e9298",
+          "coverage_id": "ins-35c3caf059",
+          "booking_status": "confirmed"
+        }
+      }
+    },
+    {
+      "check": "12 одночасних операцій — кінцевий стан узгоджений",
+      "ok": true,
+      "evidence": {
+        "succeeded": 10,
+        "rejected": 2,
+        "seconds": 38.2,
+        "bad": []
+      }
+    },
+    {
+      "check": "ефектів у страховій стільки, скільки успішних операцій; дублікатів немає",
+      "ok": true,
+      "evidence": {
+        "effects": 10,
+        "succeeded": 10
+      }
+    },
+    {
+      "check": "події в outbox: booking.created, coverage.requested, результат; усі опубліковані",
+      "ok": true,
+      "evidence": [
+        {
+          "id": "01a25b24-3798-725d-a087-f7e9356cd537",
+          "type": "booking.created",
+          "topic": "domain-events",
+          "message_key": "bk-e200f8f42a5b4191839a",
+          "published": true
+        },
+        {
+          "id": "01a25b24-3aab-75d5-9e7e-87e5516efc71",
+          "type": "coverage.requested",
+          "topic": "domain-events",
+          "message_key": "op-1c8de63ce70c4e09802d",
+          "published": true
+        },
+        {
+          "id": "01a25b24-9255-76ca-af17-1f9080be9eb1",
+          "type": "coverage.rejected",
+          "topic": "domain-events",
+          "message_key": "op-1c8de63ce70c4e09802d",
+          "published": true
+        }
+      ]
+    },
+    {
+      "check": "конверт CloudEvents 1.0; ключ повідомлення — ідентифікатор сутності",
+      "ok": true,
+      "evidence": {
+        "id": "01a25b24-3aab-75d5-9e7e-87e5516efc71",
+        "data": {
+          "slots": 1,
+          "booking_id": "bk-e200f8f42a5b4191839a",
+          "patient_id": "p-15ccef30f0f7",
+          "operation_id": "op-1c8de63ce70c4e09802d",
+          "doctor_day_id": "web-coverage"
+        },
+        "time": "2026-12-09T14:10:30.699611+00:00",
+        "type": "coverage.requested",
+        "source": "/clinic/web",
+        "subject": "op-1c8de63ce70c4e09802d",
+        "specversion": "1.0",
+        "entityversion": 1,
+        "datacontenttype": "application/json"
+      }
+    },
+    {
+      "check": "слоти дня = сума активних записів (відхилені повернули слоти)",
+      "ok": true,
+      "evidence": {
+        "slots_taken": 12,
+        "active": 12
+      }
+    },
+    {
+      "check": "страхова недоступна 3 с — повтор тим самим ключем, операція завершилась",
+      "ok": true,
+      "evidence": {
+        "status": "succeeded",
+        "attempts": 3,
+        "retries": [
+          "http-503",
+          "http-503"
+        ]
+      }
+    },
+    {
+      "check": "утримання сплило — 409 hold-expired, операції немає",
+      "ok": true,
+      "evidence": {
+        "status": 409,
+        "type": "https://example.edu/problems/hold-expired"
+      }
+    },
+    {
+      "check": "прострочене утримання стає expired, слот повертається",
+      "ok": true,
+      "evidence": {
+        "before": {
+          "slots_taken": 14,
+          "active": 14
+        },
+        "after": {
+          "slots_taken": 13,
+          "active": 13
+        }
+      }
+    }
+  ]
+}

@@ -9,6 +9,17 @@ x-server: &server
     DATABASE_URL: postgresql://app:app@postgres:5432/app
     KAFKA_BOOTSTRAP: broker:9092
     EXTERNAL_URL: http://external-sim:8000
+    EXTERNAL_ROUTE: ${SIM_ROUTE:-/operations}
+    EXTERNAL_TIMEOUT_S: ${EXTERNAL_TIMEOUT_S:-10}
+    OPERATION_RETRY_AFTER_S: ${OPERATION_RETRY_AFTER_S:-2}
+    WORKER_ATTEMPTS: ${WORKER_ATTEMPTS:-5}
+    WORKER_BACKOFF_S: ${WORKER_BACKOFF_S:-1}
+    EXPIRY_S: ${EXPIRY_S:-15}
+    TICKET_TTL_S: ${TICKET_TTL_S:-30}
+    HEARTBEAT_S: ${HEARTBEAT_S:-20}
+    HEARTBEAT_TIMEOUT_S: ${HEARTBEAT_TIMEOUT_S:-45}
+    SEND_BUFFER: ${SEND_BUFFER:-64}
+    NOTIFICATION_RETENTION_H: ${NOTIFICATION_RETENTION_H:-720}
     REDIS_URL: redis://redis:6379/0
     FLAGS_URL: http://flags:8016
     OIDC_ISSUER: http://localhost:8180/realms/project
@@ -211,13 +222,9 @@ services:
   gateway-a:
     <<: *server
     command:
-      - "uvicorn"
-      - "app.gateway:app"
-      - "--host"
-      - "0.0.0.0"
-      - "--port"
-      - "8000"
-      - "--no-access-log"
+      - "python"
+      - "-m"
+      - "app.gateway"
     environment:
       <<: *server-env
       INSTANCE: gateway-a
@@ -228,13 +235,9 @@ services:
   gateway-b:
     <<: *server
     command:
-      - "uvicorn"
-      - "app.gateway:app"
-      - "--host"
-      - "0.0.0.0"
-      - "--port"
-      - "8000"
-      - "--no-access-log"
+      - "python"
+      - "-m"
+      - "app.gateway"
     environment:
       <<: *server-env
       INSTANCE: gateway-b

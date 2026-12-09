@@ -29,6 +29,8 @@ from . import ratelimit
 from . import config
 from . import db
 from . import idempotency
+from . import notifications
+from . import outbox
 from .auth import Staff, User
 from .faults import fault
 from .jsonlog import log
@@ -99,7 +101,7 @@ class BookingCreate(BaseModel):
 
 _BOOKING_SELECT = """
     SELECT b.id, b.channel, b.patient_id, b.doctor_day_id, b.slots, b.visit_reason, b.status, b.version,
-           b.created_at, b.expires_at, b.cancelled_at, b.cancel_reason, d.day, d.clinic_tz, d.price_minor, d.currency,
+           b.created_at, b.expires_at, b.cancelled_at, b.cancel_reason, b.coverage_id, d.day, d.clinic_tz, d.price_minor, d.currency,
            doc.id AS doctor_id, doc.full_name AS doctor_name, doc.specialty
     FROM booking b
     JOIN doctor_day d ON d.id = b.doctor_day_id
@@ -126,6 +128,7 @@ def _booking_json(r: dict[str, Any]) -> dict[str, Any]:
         "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None,
         "cancelled_at": r["cancelled_at"].isoformat() if r["cancelled_at"] else None,
         "cancel_reason": r["cancel_reason"],
+        "coverage_id": r["coverage_id"],  # ЛР4: резервування покриття у страховій
     }
 
 
@@ -235,11 +238,20 @@ async def _create(conn: psycopg.AsyncConnection, body: BookingCreate, user: dict
                 status, title = _REFUSALS[reason]
                 return status, _problem_body(status, reason, title,
                                              f"doctor_day_id={body.doctor_day_id}, slots={body.slots}"), {}
-            await conn.execute(
-                """INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, visit_reason, status, expires_at)
-                   VALUES (%s, 'web', %s, %s, %s, %s, 'held', now() + make_interval(mins => %s))""",
-                (booking_id, user["id"], body.doctor_day_id, body.slots, body.visit_reason, config.HOLD_MINUTES),
-            )
+            created = await (
+                await conn.execute(
+                    """INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, visit_reason, status, expires_at)
+                       VALUES (%s, 'web', %s, %s, %s, %s, 'held', now() + make_interval(mins => %s))
+                       RETURNING version, expires_at""",
+                    (booking_id, user["id"], body.doctor_day_id, body.slots, body.visit_reason, config.HOLD_MINUTES),
+                )
+            ).fetchone()
+            # О4.2: подія фіксується разом із записом; у брокер її передасть публікатор
+            await outbox.add(conn, outbox.DOMAIN_EVENTS, "booking.created", subject=booking_id,
+                             version=created["version"],
+                             data={"booking_id": booking_id, "patient_id": user["id"], "channel": "web",
+                                   "doctor_day_id": body.doctor_day_id, "slots": body.slots, "status": "held",
+                                   "expires_at": created["expires_at"].isoformat()})
     except psycopg.errors.UniqueViolation:
         return 409, _problem_body(409, "already-booked",
                                   "Patient already has an active booking with this doctor on this day",
@@ -398,6 +410,13 @@ async def cancel_booking(booking_id: str, user: User) -> dict[str, Any]:
     return _booking_json(row)
 
 
+def _by_patient(rows: list[dict[str, Any]]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        out.setdefault(r["patient_id"], []).append(r["id"])
+    return out
+
+
 def _day_json(r: dict[str, Any]) -> dict[str, Any]:
     out = {
         "id": r["id"],
@@ -434,16 +453,19 @@ async def close_doctor_day(doctor_day_id: str, staff: Staff) -> dict[str, Any]:
             await conn.execute(
                 """UPDATE booking SET status = 'cancelled', cancelled_at = now(), cancel_reason = 'day-closed',
                           version = version + 1
-                   WHERE doctor_day_id = %s AND status IN ('held', 'confirmed') RETURNING id, slots""",
+                   WHERE doctor_day_id = %s AND status IN ('held', 'confirmed') RETURNING id, slots, patient_id""",
                 (doctor_day_id,),
             )
         ).fetchall()
+        # картка: активні записи скасовуються з повідомленням; блокування користувачів — у сталому порядку
+        for patient_id, booking_ids in sorted(_by_patient(cancelled).items()):
+            await notifications.add(conn, patient_id, "booking.cancelled",
+                                    {"booking_ids": booking_ids, "reason": "day-closed", "doctor_day_id": doctor_day_id})
         freed = sum(r["slots"] for r in cancelled)
         if freed:
             await conn.execute("SELECT release_slots(%s, %s)", (doctor_day_id, freed))
         await conn.execute("UPDATE doctor_day SET closed = true WHERE id = %s", (doctor_day_id,))
         row = await (await conn.execute(_DAY_SELECT + " WHERE d.id = %s", (doctor_day_id,))).fetchone()
-    # сповіщення пацієнтам про скасування — ЛР5 (WebSocket); зараз пацієнт бачить cancel_reason у своїх записах
     log("doctor_day.closed", doctor_day_id=doctor_day_id, staff_id=staff["id"], cancelled=len(cancelled))
     return {**_day_json(row), "cancelled_bookings": [r["id"] for r in cancelled]}
 

@@ -15,6 +15,7 @@ GET /v1/histogram (Д2.5).
 import asyncio
 import math
 import multiprocessing as mp
+import queue
 import threading
 import time
 import uuid
@@ -265,8 +266,21 @@ async def cancel_compute(job_id: str) -> dict[str, Any]:
     return _job_view(job)
 
 
+# Межі гістограми: ~1,3 мкс на пацієнта, тож n = 5·10^6 в одному процесі - близько 7 с. Більші n тримали б
+# _run_lock десятки секунд, і решта запитів лишалася б без відповіді.
+HISTOGRAM_MAX_N = 5_000_000
+HISTOGRAM_WAIT_S = 10  # скільки чекати на зайнятий _run_lock, далі - 503 з Retry-After
+HISTOGRAM_PART_S = 60  # частина, що не відповіла за цей час, вважається втраченою
+
+
+def _busy() -> Problem:
+    return Problem(503, "compute-busy", "Another computation is running", headers={"Retry-After": "5"})
+
+
 def _histogram(n: int, workers: int, seed: int, start_method: str) -> dict[str, Any]:
-    with _run_lock:
+    if not _run_lock.acquire(timeout=HISTOGRAM_WAIT_S):
+        raise _busy()
+    try:
         ctx = mp.get_context(start_method)
         workers = min(workers, n)
         out = ctx.Queue()
@@ -275,7 +289,13 @@ def _histogram(n: int, workers: int, seed: int, start_method: str) -> dict[str, 
                  for lo, hi in integrate.split(n, workers)]
         for p in procs:
             p.start()
-        parts = [out.get() for _ in procs]
+        try:
+            parts = [out.get(timeout=HISTOGRAM_PART_S) for _ in procs]
+        except queue.Empty:
+            for p in procs:
+                p.terminate()
+            log("histogram.part_lost", n=n, workers=workers)
+            raise _busy() from None
         for p in procs:
             p.join()
         merged = {b: 0 for b in integrate.LATE_BINS}  # об'єднання локальних словників наприкінці
@@ -284,11 +304,13 @@ def _histogram(n: int, workers: int, seed: int, start_method: str) -> dict[str, 
                 merged[b] += c
         return {"histogram": merged, "n": n, "workers": workers, "seed": seed,
                 "wall_s": round(time.perf_counter() - t0, 6), "total": sum(merged.values())}
+    finally:
+        _run_lock.release()
 
 
 @router.get("/histogram")
 async def histogram(
-    n: int = Query(1_000_000, ge=1, le=50_000_000),
+    n: int = Query(1_000_000, ge=1, le=HISTOGRAM_MAX_N),
     workers: int = Query(4, ge=1, le=16),
     seed: int = Query(42, ge=0, le=2 ** 31),
     start_method: Literal["forkserver", "fork", "spawn"] = Query(None),

@@ -36,7 +36,8 @@ export function createClient({base, authHeaders}) {
         }
 
         const type = reply.headers.get("content-type") ?? "";
-        const data = type.includes("json") ? await reply.json() : await reply.text();
+        const text = await reply.text(); // 204 та інші відповіді без тіла не розбираються як JSON
+        const data = type.includes("json") && text ? JSON.parse(text) : text;
         const info = {
             method, path, auth, status: reply.status, ms: performance.now() - started,
             instance: reply.headers.get("x-instance"), requestId: reply.headers.get("x-request-id"),

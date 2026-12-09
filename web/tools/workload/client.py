@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from frontend.web.tools.workload.results import Results
+from results import Results
 
 MAX_BODY_BYTES = 1024 * 1024
 

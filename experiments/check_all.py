@@ -1,6 +1,6 @@
 """Усі підготовлені перевірки виконаних пунктів однією командою (методичка Web, розд. 1.8).
 
-Із кореня проєкту (стек запущено: docker compose up -d --build nginx api spark-runner spark-worker-1 spark-worker-2):
+Із кореня проєкту (стек запущено: docker compose up -d --build nginx api publisher worker external-sim spark-runner spark-worker-1 spark-worker-2):
     python experiments/check_all.py --reset            # обидва курси
     python experiments/check_all.py --reset --only web # web | dpc | joint
 
@@ -55,6 +55,13 @@ def steps(out: Path) -> list[Step]:
         Step("web", "скасування і закриття дня", [f"{WEB}/cancel_close_race.py", "--rounds", "5", *o("wcc")]),
         Step("web", "О3.1-О3.3, Д3.3", [f"{WEB}/lab3/access_check.py", *o("w3")]),
         Step("web", "О3.4 (браузер)", [f"{WEB}/lab3/client_access.py", *o("w3b")], needs="playwright"),
+        Step("web", "О4.1-О4.3, Д4.1", [f"{WEB}/lab4/operation_check.py", *o("w4")], [RESET_WEB]),
+        Step("web", "О4.4", [f"{WEB}/lab4/faults_check.py", *o("w4f")]),
+        Step("web", "Д4.4", [f"{WEB}/lab4/quarantine_check.py", *o("w4q")]),
+        Step("web", "О4.5 (браузер)", [f"{WEB}/lab4/client_operation.py", *o("w4c")], needs="playwright"),
+        Step("web", "О5.1-О5.3, Д5.8", [f"{WEB}/lab5/ws_check.py", *o("w5")]),
+        Step("web", "Д5.5-Д5.7", [f"{WEB}/lab5/resilience_check.py", *o("w5r")]),
+        Step("web", "О5.4 (браузер)", [f"{WEB}/lab5/client_notifications.py", *o("w5c")], needs="playwright"),
         Step("dpc", "О1.2, О1.3, О1.5", [f"{DPC}/lab1/queue_full.py", "--clients", "16", "--seconds", "30", *o("dq")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
         Step("dpc", "О1.4 із захистом", [*race, "race-locked", *o("dr1")], [RESET_RACE], LOCAL),
         Step("dpc", "О1.4 без захисту", [*race, "race-unprotected", *o("dr2")], [RESET_RACE],

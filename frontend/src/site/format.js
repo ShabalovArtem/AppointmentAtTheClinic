@@ -38,5 +38,5 @@ export function problemHtml(error) {
 export const okHtml = (html) => `<div class="ok-box">${html}</div>`;
 
 const STATUS_UA = {held: "утримано", confirmed: "підтверджено", expired: "строк сплив", cancelled: "скасовано", visited: "відвідано", no_show: "неявка"};
-export const CANCEL_UA = {patient: "пацієнтом", "day-closed": "день закрито реєстратурою"};
+export const CANCEL_UA = {patient: "пацієнтом", "day-closed": "день закрито реєстратурою", "coverage-rejected": "страхова відмовила в покритті"};
 export const statusBadge = (s) => `<span class="badge ${s === "held" ? "processing" : s === "confirmed" || s === "visited" ? "done" : "rejected"}">${esc(STATUS_UA[s] ?? s)}</span>`;

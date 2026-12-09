@@ -1,0 +1,210 @@
+{
+  "passed": 17,
+  "total": 17,
+  "checks": [
+    {
+      "check": "без квитка — 403 на рукостисканні",
+      "ok": true,
+      "evidence": {
+        "status": 403
+      }
+    },
+    {
+      "check": "квиток діє 30 с",
+      "ok": true,
+      "evidence": {
+        "expires_in_s": 30.0
+      }
+    },
+    {
+      "check": "чужий Origin і без Origin — 403; Origin перевіряється до погашення квитка",
+      "ok": true,
+      "evidence": {
+        "evil": 403,
+        "no_origin": 403,
+        "then": {
+          "type": "ready",
+          "instance": "gateway-b",
+          "connection": "54d0e9ea561f",
+          "heartbeat_s": 20.0
+        }
+      }
+    },
+    {
+      "check": "повторне використання квитка — 403",
+      "ok": true,
+      "evidence": {
+        "ticket": "used"
+      }
+    },
+    {
+      "check": "прострочений квиток — 403",
+      "ok": true,
+      "evidence": {
+        "ticket": "expired 10 s ago"
+      }
+    },
+    {
+      "check": "сповіщення іншого користувача не доходять",
+      "ok": true,
+      "evidence": {
+        "owner_got": [
+          1,
+          2
+        ],
+        "other_got": 0
+      }
+    },
+    {
+      "check": "вихід закриває з'єднання цієї сесії кодом 1008 на обох шлюзах",
+      "ok": true,
+      "evidence": {
+        "logout": 204,
+        "closed": {
+          "gateway-a": [
+            1008,
+            "session-ended"
+          ],
+          "gateway-b": [
+            1008,
+            "session-ended"
+          ]
+        },
+        "instances": [
+          "gateway-a",
+          "gateway-b"
+        ]
+      }
+    },
+    {
+      "check": "інша сесія того самого користувача працює далі",
+      "ok": true,
+      "evidence": {
+        "other_session_got": 1
+      }
+    },
+    {
+      "check": "невикористаний квиток завершеної сесії — 403",
+      "ok": true,
+      "evidence": {
+        "ticket": "session ended"
+      }
+    },
+    {
+      "check": "одне сповіщення доходить на обидва шлюзи",
+      "ok": true,
+      "evidence": {
+        "gateway-a": [
+          1
+        ],
+        "gateway-b": [
+          1
+        ],
+        "instances": [
+          "gateway-a",
+          "gateway-b"
+        ]
+      }
+    },
+    {
+      "check": "повторна доставка не застосовується вдруге",
+      "ok": true,
+      "evidence": {
+        "redelivered": 1,
+        "applied": [
+          1
+        ],
+        "duplicates": 1
+      }
+    },
+    {
+      "check": "сповіщення між підпискою й межею: застосовано один раз",
+      "ok": true,
+      "evidence": {
+        "applied": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "duplicates": 1
+      }
+    },
+    {
+      "check": "сповіщення під час читання історії: без пропусків і повторів",
+      "ok": true,
+      "evidence": {
+        "applied_first_last": [
+          [
+            1
+          ],
+          [
+            24
+          ]
+        ],
+        "count": 24,
+        "duplicates": 0,
+        "gaps": 0
+      }
+    },
+    {
+      "check": "після розриву дочитано пропущене від курсора",
+      "ok": true,
+      "evidence": {
+        "cursor": 29,
+        "count": 29,
+        "duplicates": 0
+      }
+    },
+    {
+      "check": "зупинка шлюзу gateway-a: клієнт перейшов на інший і дочитав без пропусків і повторів",
+      "ok": true,
+      "evidence": {
+        "closed": [
+          1012,
+          ""
+        ],
+        "now_on": "gateway-b",
+        "cursor": 36,
+        "count": 36,
+        "duplicates": 0,
+        "since": "2026-12-09T14:49:33.092124+00:00"
+      }
+    },
+    {
+      "check": "курсор до межі видалення — 410 з межею; від межі — 200",
+      "ok": true,
+      "evidence": {
+        "head": {
+          "position": 10,
+          "trimmed": 6
+        },
+        "stale": {
+          "status": 410,
+          "type": "https://example.edu/problems/stale-cursor",
+          "trimmed": 6
+        },
+        "fresh": [
+          7,
+          8,
+          9,
+          10
+        ]
+      }
+    },
+    {
+      "check": "клієнт із застарілим курсором отримує 410, бере стан заново й отримує нові сповіщення",
+      "ok": true,
+      "evidence": {
+        "410": 1,
+        "applied": [
+          7,
+          8,
+          9,
+          10,
+          11
+        ]
+      }
+    }
+  ]
+}

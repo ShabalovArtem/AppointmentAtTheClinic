@@ -6,6 +6,7 @@ import {API} from "./api.js";
 import {startAuth} from "./auth.js";
 import {loadAllBookings} from "./bookings.js";
 import {loadDoctors} from "./catalog.js";
+import {onNotification, setNotificationsUser} from "./notifications.js";
 import {loadRegistry} from "./registry.js";
 import "./trace.js";
 
@@ -20,6 +21,7 @@ function openPane(name) {
 
 /** Вкладки за роллю; якщо поточна стала недоступною — каталог. */
 function applyRole(user) {
+    setNotificationsUser(user);
     for (const tab of tabs) {
         const {role} = tab.dataset;
         tab.hidden = Boolean(role) && user?.role !== role;
@@ -28,6 +30,14 @@ function applyRole(user) {
     if (!active || active.hidden) openPane("catalog");
     else onOpen[active.dataset.pane]?.();
 }
+
+// сповіщення про записи — оновити «Мої записи», якщо вкладку відкрито
+let reloadTimer = null;
+onNotification((item) => {
+    if (!/^(booking|coverage|state)\./.test(item.kind)) return;
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => $("mine").classList.contains("active") && loadAllBookings(), 300);
+});
 
 export function startSite() {
     tabs.forEach((b) => (b.onclick = () => openPane(b.dataset.pane)));

@@ -32,7 +32,7 @@ from types import ModuleType
 from typing import Any
 
 from client import Context, ScenarioStopped
-from frontend.web.tools.workload.results import Results
+from results import Results
 
 EXIT_INTERRUPTED = 130
 
