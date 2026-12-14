@@ -1,0 +1,381 @@
+{
+  "passed": 5,
+  "total": 5,
+  "pace_s": 0.5,
+  "late_events": {
+    "L1": {
+      "event_time": "08:29:00",
+      "sent_after": "08:33"
+    },
+    "L2": {
+      "event_time": "08:31:00",
+      "sent_after": "08:34"
+    },
+    "L3": {
+      "event_time": "08:58:00",
+      "sent_after": "09:03"
+    },
+    "L4": {
+      "event_time": "09:05:00",
+      "sent_after": "09:17"
+    },
+    "L5": {
+      "event_time": "08:10:00",
+      "sent_after": "09:40"
+    }
+  },
+  "runs": [
+    {
+      "delta_min": 2,
+      "dedup": false,
+      "query": "late2-1210-153230",
+      "events": 455,
+      "counted_late": [
+        "L2",
+        "L4"
+      ],
+      "dropped_late": [
+        "L1",
+        "L3",
+        "L5"
+      ],
+      "expected_dropped": [
+        "L1",
+        "L3",
+        "L5"
+      ],
+      "as_expected": true,
+      "dropped_share_late": 0.6,
+      "dropped_share_all": 0.0066,
+      "spark_dropped_by_watermark": 3,
+      "counted_total": 452,
+      "finalization_latency_s": {
+        "09:00": 2.89,
+        "09:30": 2.98
+      },
+      "event_time_latency_min": 2,
+      "barrier_wait_s": {
+        "L1": 2.14,
+        "L2": 2.2,
+        "L3": 1.5,
+        "L4": 1.52,
+        "L5": 1.47
+      },
+      "batches": 161,
+      "median_batch_ms": 545
+    },
+    {
+      "delta_min": 10,
+      "dedup": false,
+      "query": "late10-1210-153422",
+      "events": 455,
+      "counted_late": [
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ],
+      "dropped_late": [
+        "L5"
+      ],
+      "expected_dropped": [
+        "L5"
+      ],
+      "as_expected": true,
+      "dropped_share_late": 0.2,
+      "dropped_share_all": 0.0022,
+      "spark_dropped_by_watermark": 1,
+      "counted_total": 454,
+      "finalization_latency_s": {
+        "09:00": 7.33,
+        "09:30": 7.21
+      },
+      "event_time_latency_min": 10,
+      "barrier_wait_s": {
+        "L1": 2.09,
+        "L2": 1.69,
+        "L3": 1.46,
+        "L4": 1.46,
+        "L5": 1.48
+      },
+      "batches": 160,
+      "median_batch_ms": 546
+    },
+    {
+      "delta_min": 2,
+      "dedup": true,
+      "query": "late2d-1210-153612",
+      "events": 455,
+      "counted_late": [],
+      "dropped_late": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "expected_dropped": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "as_expected": true,
+      "dropped_share_late": 1.0,
+      "dropped_share_all": 0.011,
+      "spark_dropped_by_watermark": 5,
+      "counted_total": 450,
+      "finalization_latency_s": {
+        "09:00": 3.21,
+        "09:30": 3.03
+      },
+      "event_time_latency_min": 2,
+      "barrier_wait_s": {
+        "L1": 2.09,
+        "L2": 2.25,
+        "L3": 2.14,
+        "L4": 2.17,
+        "L5": 2.2
+      },
+      "batches": 158,
+      "median_batch_ms": 544
+    },
+    {
+      "delta_min": 10,
+      "dedup": true,
+      "query": "late10d-1210-153806",
+      "events": 455,
+      "counted_late": [
+        "L1",
+        "L2",
+        "L3"
+      ],
+      "dropped_late": [
+        "L4",
+        "L5"
+      ],
+      "expected_dropped": [
+        "L4",
+        "L5"
+      ],
+      "as_expected": true,
+      "dropped_share_late": 0.4,
+      "dropped_share_all": 0.0044,
+      "spark_dropped_by_watermark": 2,
+      "counted_total": 453,
+      "finalization_latency_s": {
+        "09:00": 7.51,
+        "09:30": 7.36
+      },
+      "event_time_latency_min": 10,
+      "barrier_wait_s": {
+        "L1": 2.22,
+        "L2": 2.1,
+        "L3": 2.16,
+        "L4": 2.08,
+        "L5": 2.05
+      },
+      "batches": 159,
+      "median_batch_ms": 547
+    }
+  ],
+  "checks": [
+    {
+      "check": "Δ=2 dedup=off: відкинуто саме очікувані події; лічильник Spark збігається",
+      "ok": true,
+      "evidence": {
+        "delta_min": 2,
+        "dedup": false,
+        "query": "late2-1210-153230",
+        "events": 455,
+        "counted_late": [
+          "L2",
+          "L4"
+        ],
+        "dropped_late": [
+          "L1",
+          "L3",
+          "L5"
+        ],
+        "expected_dropped": [
+          "L1",
+          "L3",
+          "L5"
+        ],
+        "as_expected": true,
+        "dropped_share_late": 0.6,
+        "dropped_share_all": 0.0066,
+        "spark_dropped_by_watermark": 3,
+        "counted_total": 452,
+        "finalization_latency_s": {
+          "09:00": 2.89,
+          "09:30": 2.98
+        },
+        "event_time_latency_min": 2,
+        "barrier_wait_s": {
+          "L1": 2.14,
+          "L2": 2.2,
+          "L3": 1.5,
+          "L4": 1.52,
+          "L5": 1.47
+        },
+        "batches": 161,
+        "median_batch_ms": 545
+      }
+    },
+    {
+      "check": "Δ=10 dedup=off: відкинуто саме очікувані події; лічильник Spark збігається",
+      "ok": true,
+      "evidence": {
+        "delta_min": 10,
+        "dedup": false,
+        "query": "late10-1210-153422",
+        "events": 455,
+        "counted_late": [
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ],
+        "dropped_late": [
+          "L5"
+        ],
+        "expected_dropped": [
+          "L5"
+        ],
+        "as_expected": true,
+        "dropped_share_late": 0.2,
+        "dropped_share_all": 0.0022,
+        "spark_dropped_by_watermark": 1,
+        "counted_total": 454,
+        "finalization_latency_s": {
+          "09:00": 7.33,
+          "09:30": 7.21
+        },
+        "event_time_latency_min": 10,
+        "barrier_wait_s": {
+          "L1": 2.09,
+          "L2": 1.69,
+          "L3": 1.46,
+          "L4": 1.46,
+          "L5": 1.48
+        },
+        "batches": 160,
+        "median_batch_ms": 546
+      }
+    },
+    {
+      "check": "Δ=2 dedup=on: відкинуто саме очікувані події; лічильник Spark збігається",
+      "ok": true,
+      "evidence": {
+        "delta_min": 2,
+        "dedup": true,
+        "query": "late2d-1210-153612",
+        "events": 455,
+        "counted_late": [],
+        "dropped_late": [
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5"
+        ],
+        "expected_dropped": [
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5"
+        ],
+        "as_expected": true,
+        "dropped_share_late": 1.0,
+        "dropped_share_all": 0.011,
+        "spark_dropped_by_watermark": 5,
+        "counted_total": 450,
+        "finalization_latency_s": {
+          "09:00": 3.21,
+          "09:30": 3.03
+        },
+        "event_time_latency_min": 2,
+        "barrier_wait_s": {
+          "L1": 2.09,
+          "L2": 2.25,
+          "L3": 2.14,
+          "L4": 2.17,
+          "L5": 2.2
+        },
+        "batches": 158,
+        "median_batch_ms": 544
+      }
+    },
+    {
+      "check": "Δ=10 dedup=on: відкинуто саме очікувані події; лічильник Spark збігається",
+      "ok": true,
+      "evidence": {
+        "delta_min": 10,
+        "dedup": true,
+        "query": "late10d-1210-153806",
+        "events": 455,
+        "counted_late": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "dropped_late": [
+          "L4",
+          "L5"
+        ],
+        "expected_dropped": [
+          "L4",
+          "L5"
+        ],
+        "as_expected": true,
+        "dropped_share_late": 0.4,
+        "dropped_share_all": 0.0044,
+        "spark_dropped_by_watermark": 2,
+        "counted_total": 453,
+        "finalization_latency_s": {
+          "09:00": 7.51,
+          "09:30": 7.36
+        },
+        "event_time_latency_min": 10,
+        "barrier_wait_s": {
+          "L1": 2.22,
+          "L2": 2.1,
+          "L3": 2.16,
+          "L4": 2.08,
+          "L5": 2.05
+        },
+        "batches": 159,
+        "median_batch_ms": 547
+      }
+    },
+    {
+      "check": "більше Δ - менше відкинутих, але пізніший результат",
+      "ok": true,
+      "evidence": {
+        "dropped": {
+          "2": [
+            "L1",
+            "L3",
+            "L5"
+          ],
+          "10": [
+            "L5"
+          ]
+        },
+        "latency_s": {
+          "2": {
+            "09:00": 2.89,
+            "09:30": 2.98
+          },
+          "10": {
+            "09:00": 7.33,
+            "09:30": 7.21
+          }
+        }
+      }
+    }
+  ]
+}

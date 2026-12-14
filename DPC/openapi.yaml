@@ -2,7 +2,7 @@
 # Кол-центр подає запит на запис; запит потрапляє в обмежену чергу, обробник перевіряє поліс
 # у страховій і займає слоти дня лікаря (doctor_day).
 # x-course позначає ролі для засобу перевірки: receiver, request-state, resource-state.
-# Маршрути ЛР5-6 (/v1/panel, /v1/panel/batch, /v1/coordinator, /v1/history) додаються разом із реалізацією.
+# Маршрути ЛР6 (/v1/coordinator, /v1/history) додаються разом із реалізацією.
 # "{uuid}" у прикладі стає новим ідентифікатором у кожному запиті.
 openapi: 3.1.0
 info:
@@ -663,6 +663,137 @@ paths:
           $ref: "#/components/responses/Unavailable"
 
 
+  /v1/panel:
+    get:
+      operationId: getPanel
+      summary: Фіналізовані вікна потоку arrivals (ЛР5, О5.2)
+      description: |
+        Потокова задача Spark агрегує топік `arrivals` за часом події: фіксовані вікна 30 хв `[початок, кінець)`,
+        ключ `doctor_id`, показник - кількість прибуттів із `late_min > 0`; понад 3 такі прибуття - `delay_signal`.
+        Повертаються лише фіналізовані вікна: їх приймач отримує в режимі append один раз, коли watermark
+        (максимальний час події − допустиме запізнення) досягає кінця вікна. Вікно, яке ще може змінитися, тут
+        відсутнє. Подія потоку: `{event_id, visit_id, doctor_id, late_min, event_time}`, `event_time` - ISO 8601
+        UTC з мілісекундами й Z; службова подія з `doctor_id = "tick"` лише просуває watermark.
+      parameters:
+        - $ref: "#/components/parameters/StreamQuery"
+        - name: doctor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - name: signal
+          in: query
+          required: false
+          description: true - лише вікна із сигналом затримок, false - лише без нього
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Параметри запиту, поточний watermark і фіналізовані вікна
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StreamQuery"
+                  - type: object
+                    properties:
+                      watermark:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
+                        description: найбільший watermark, з яким виконано мікропакет
+                      last_batch:
+                        type:
+                          - integer
+                          - "null"
+                      starts:
+                        type: integer
+                        description: скільки разів процес запускався з цим checkpoint
+                      windows:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ArrivalWindow"
+              example:
+                query: main
+                topic: arrivals
+                window_minutes: 30
+                watermark_minutes: 10
+                dedup: true
+                sink: idempotent
+                signal_threshold: 3
+                watermark: "2026-12-07T16:50:00.000Z"
+                last_batch: 4
+                starts: 1
+                windows:
+                  - doctor_id: doc-0001
+                    window_start: "2026-12-07T06:00:00.000Z"
+                    window_end: "2026-12-07T06:30:00.000Z"
+                    arrivals: 17
+                    late_arrivals: 7
+                    delay_signal: true
+                    batch_id: 2
+                    finalized_at: "2026-12-10T13:13:01.126Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/panel/batch:
+    get:
+      operationId: getPanelBatch
+      summary: Ті самі вікна пакетним розрахунком без Spark (ЛР5, О5.5)
+      description: |
+        `api` читає весь топік запиту від початку до поточного кінця й рахує вікна звичайним Python за тими самими
+        правилами: вікно `[початок, кінець)`, усунення дублів за `event_id` (якщо воно ввімкнене в запиті), tick
+        не рахується. Повертаються вікна, які потік фіналізував би після всього топіка: кінець ≤
+        max(event_time) − допустиме запізнення. Запізнення не застосовується, тому рівність із `/v1/panel`
+        очікується, коли всі події надходять у межах допустимого запізнення. Порівнюйте за ключем
+        (doctor_id, window_start).
+      parameters:
+        - $ref: "#/components/parameters/StreamQuery"
+      responses:
+        "200":
+          description: Вікна й статистика читання
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StreamQuery"
+                  - type: object
+                    properties:
+                      stats:
+                        type: object
+                        description: |
+                          messages, duplicates_removed, ticks, counted, windows_open, max_event_time,
+                          final_watermark, skipped_invalid
+                      windows:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ArrivalWindow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Топік завеликий для пакетного розрахунку (PANEL_BATCH_MAX)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "504":
+          description: Топік не дочитано до кінця за відведений час (30 с)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
 components:
   securitySchemes:
     apiToken:
@@ -740,6 +871,62 @@ components:
             - number
             - "null"
           description: late_sum / attended
+    StreamQuery:
+      type: object
+      description: Параметри потокового запиту (STREAM_QUERY); той самий запит - той самий checkpoint
+      properties:
+        query:
+          type: string
+        topic:
+          type: string
+        window_minutes:
+          type: integer
+        watermark_minutes:
+          type: integer
+          description: допустиме запізнення (затримка watermark)
+        dedup:
+          type: boolean
+        sink:
+          type: string
+          enum:
+            - idempotent
+            - naive
+        signal_threshold:
+          type: integer
+    ArrivalWindow:
+      type: object
+      required:
+        - doctor_id
+        - window_start
+        - window_end
+        - arrivals
+        - late_arrivals
+        - delay_signal
+      properties:
+        doctor_id:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+          description: не входить у вікно; подія точно на межі належить наступному
+        arrivals:
+          type: integer
+        late_arrivals:
+          type: integer
+          description: прибуття з late_min > 0
+        delay_signal:
+          type: boolean
+          description: late_arrivals > signal_threshold (3)
+        batch_id:
+          type: integer
+          description: лише /v1/panel - мікропакет, що фіналізував вікно
+        finalized_at:
+          type: string
+          format: date-time
+          description: лише /v1/panel
     Problem:
       type: object
       required:
@@ -937,6 +1124,15 @@ components:
               description: Для mode lock/none — очікувана сума, підсумок спільної змінної, втрачена частка
             richardson:
               type: object
+  parameters:
+    StreamQuery:
+      name: query
+      in: query
+      required: false
+      description: Ім'я потокового запиту; типово PANEL_QUERY (main)
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_.-]{1,64}$"
   responses:
     BadRequest:
       description: Некоректний запит

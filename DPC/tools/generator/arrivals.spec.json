@@ -1,0 +1,27 @@
+{
+  "seed": 2026,
+  "start": "2026-12-07T06:00:00+00:00",
+  "minutes": 600,
+  "rate_per_minute": 2,
+  "window_minutes": 30,
+  "id_field": "event_id",
+  "time_field": "event_time",
+  "fields": {
+    "visit_id": {"kind": "format", "template": "v-{n:07d}"},
+    "doctor_id": {
+      "kind": "choice",
+      "values": ["doc-0001", "doc-0002", "doc-0003", "doc-0004", "doc-0005", "doc-0006", "doc-0007", "doc-0008"],
+      "weights": [3, 1, 1, 1, 1, 1, 1, 1]
+    },
+    "late_min": {"kind": "custom", "function": "late_min"}
+  },
+  "scenarios": {
+    "normal": {"boundary": true},
+    "duplicates": {"boundary": true, "duplicate_share": 0.1},
+    "late": {"boundary": true, "late_share": 0.1, "late_minutes": [1, 5]}
+  },
+  "tick": {
+    "after_minutes": 60,
+    "fields": {"visit_id": "-", "doctor_id": "tick", "late_min": 0}
+  }
+}

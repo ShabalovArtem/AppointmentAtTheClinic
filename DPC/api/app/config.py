@@ -26,7 +26,9 @@ RAY_ADDRESS = os.environ.get("RAY_ADDRESS", "ray://localhost:10001")
 RUNNER_URL = os.environ.get("RUNNER_URL", "http://localhost:8000")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")  # lab 4: datasets and reports, a volume shared with Spark
 KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9095")
-EVENTS_TOPIC = os.environ.get("EVENTS_TOPIC", "events")
+EVENTS_TOPIC = os.environ.get("EVENTS_TOPIC", "arrivals")
+PANEL_QUERY = os.environ.get("PANEL_QUERY", "main")  # lab 5: the stream query GET /v1/panel shows by default
+PANEL_BATCH_MAX = _int("PANEL_BATCH_MAX", 200_000)  # lab 5: most messages /v1/panel/batch reads from Kafka
 ETCD_URL = os.environ.get("ETCD_URL", "http://localhost:2379")
 
 # experiment modes: what each value changes is yours to write

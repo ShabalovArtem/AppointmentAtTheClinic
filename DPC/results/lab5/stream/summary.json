@@ -1,0 +1,103 @@
+{
+  "passed": 5,
+  "total": 5,
+  "queries": {
+    "base": "base-1210-153110",
+    "dup": "dup-1210-153135",
+    "nodedup": "nodedup-1210-153206"
+  },
+  "checks": [
+    {
+      "check": "без токена 401; невідомий запит 404 (panel і panel/batch)",
+      "ok": true,
+      "evidence": {
+        "no_token": 401,
+        "panel": [
+          404,
+          "https://example.edu/problems/stream-query-not-found"
+        ],
+        "batch": 404
+      }
+    },
+    {
+      "check": "О5.2: до tick - лише вікна з кінцем ≤ watermark; відкриті вікна відсутні; панель = пакету",
+      "ok": true,
+      "evidence": {
+        "query": "base-1210-153110",
+        "watermark": "2026-12-07T15:49:58.917Z",
+        "windows": 152,
+        "open_windows": 8,
+        "last_finalized": "2026-12-07T15:30:00.000Z",
+        "batch_stats": {
+          "messages": 1238,
+          "duplicates_removed": 0,
+          "ticks": 0,
+          "counted": 1238,
+          "windows_open": 8,
+          "max_event_time": "2026-12-07T15:59:58.917Z",
+          "final_watermark": "2026-12-07T15:49:58.917Z",
+          "skipped_invalid": 0
+        }
+      }
+    },
+    {
+      "check": "О5.2, О5.5: після tick усі вікна фіналізовано; панель = пакетному розрахунку; враховано всі події",
+      "ok": true,
+      "evidence": {
+        "tick": "tick-2026-12-07T17:00:00.000Z",
+        "watermark": "2026-12-07T16:50:00.000Z",
+        "windows": 160,
+        "events": 1238,
+        "counted": 1238,
+        "boundary_events": 38,
+        "signals": 55,
+        "compare": {
+          "equal": true,
+          "cells_a": 160,
+          "cells_b": 160,
+          "only_a": [],
+          "only_b": [],
+          "different": 0,
+          "examples": []
+        },
+        "last_window": {
+          "doctor_id": "doc-0008",
+          "window_start": "2026-12-07T15:30:00.000Z",
+          "window_end": "2026-12-07T16:00:00.000Z",
+          "arrivals": 7,
+          "late_arrivals": 3,
+          "delay_signal": false,
+          "batch_id": 4,
+          "finalized_at": "2026-12-10T13:31:35.100Z"
+        }
+      }
+    },
+    {
+      "check": "О5.1: з усуненням дублів результат = normal і = пакету; стан усунення обмежений",
+      "ok": true,
+      "evidence": {
+        "query": "dup-1210-153135",
+        "messages": 1369,
+        "duplicates": 130,
+        "batch_duplicates_removed": 130,
+        "dedup_state_rows_max": 143,
+        "dedup_state_rows_last": 1,
+        "distinct_events": 1238,
+        "dropped_by_watermark": 0,
+        "batches": 16
+      }
+    },
+    {
+      "check": "О5.1: без усунення дублі змінюють результат (зайві прибуття = кількості дублів)",
+      "ok": true,
+      "evidence": {
+        "query": "nodedup-1210-153206",
+        "extra_arrivals": 130,
+        "duplicates": 130,
+        "cells_changed": 81,
+        "signals_without_dedup": 59,
+        "signals_with_dedup": 55
+      }
+    }
+  ]
+}

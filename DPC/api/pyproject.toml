@@ -11,6 +11,8 @@ dependencies = [
     # the same Ray version runs in api (the client), ray-head and ray-worker: one image, one lock
     "ray[default]==2.59.0",
     "py-spy>=0.4.2",
+    # lab 5: GET /v1/panel/batch reads the topic of the stream query
+    "confluent-kafka>=2.16",
 ]
 
 [dependency-groups]

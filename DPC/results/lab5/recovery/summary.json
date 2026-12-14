@@ -1,0 +1,268 @@
+{
+  "passed": 5,
+  "total": 5,
+  "topic": "rec-1210-154002",
+  "events": 1239,
+  "max_offsets_per_trigger": 100,
+  "checks": [
+    {
+      "check": "clean: усі вікна фіналізовано й дорівнюють пакетному розрахунку",
+      "ok": true,
+      "evidence": {
+        "query": "rec-1210-154002-clean",
+        "windows": 160,
+        "compare": {
+          "equal": true,
+          "cells_a": 160,
+          "cells_b": 160,
+          "only_a": [],
+          "only_b": [],
+          "different": 0,
+          "examples": []
+        },
+        "batch_stats": {
+          "messages": 1239,
+          "duplicates_removed": 0,
+          "ticks": 1,
+          "counted": 1238,
+          "windows_open": 0,
+          "max_event_time": "2026-12-07T17:00:00.000Z",
+          "final_watermark": "2026-12-07T16:50:00.000Z",
+          "skipped_invalid": 0
+        },
+        "ledger_replays": 0
+      }
+    },
+    {
+      "check": "керована відмова: процес упав після COMMIT вікон; новий процес повторив той самий пакет; облік розпізнав повтор",
+      "ok": true,
+      "evidence": {
+        "fault_hit": [
+          "stream-1  | {\"event\": \"fault.hit\", \"query\": \"rec-1210-154002-fault\", \"place\": \"stream_after_sink_before_commit\"}"
+        ],
+        "replayed": [
+          {
+            "batch_id": 1,
+            "rows": 8,
+            "replays": 1
+          }
+        ],
+        "runs": [
+          {
+            "run_id": "6da4c54e-dc77-447c-8879-c62192f94160",
+            "first_batch": 0,
+            "last_batch": 0,
+            "batches": 1,
+            "started": "2026-12-10T13:40:48.706827+00:00"
+          },
+          {
+            "run_id": "ca5c2ef6-7e68-44c9-9d05-c204c9ae3fec",
+            "first_batch": 1,
+            "last_batch": 1,
+            "batches": 1,
+            "started": "2026-12-10T13:41:04.040497+00:00"
+          }
+        ]
+      }
+    },
+    {
+      "check": "зовнішнє завершення (kill) посеред потоку: новий процес продовжив нумерацію пакетів із checkpoint",
+      "ok": true,
+      "evidence": {
+        "last_batch_before_kill": 7,
+        "first_batch_after_restart": 9,
+        "checkpoint": {
+          "offsets_last": [
+            "11",
+            "12",
+            "13"
+          ],
+          "commits_last": [
+            "11",
+            "12",
+            "13"
+          ]
+        }
+      }
+    },
+    {
+      "check": "fault = clean за ключем (лікар, вікно): жодного другого запису, жодного подвоєння",
+      "ok": true,
+      "evidence": {
+        "query": "rec-1210-154002-fault",
+        "compare": {
+          "equal": true,
+          "cells_a": 160,
+          "cells_b": 160,
+          "only_a": [],
+          "only_b": [],
+          "different": 0,
+          "examples": []
+        },
+        "runs": [
+          {
+            "run_id": "6da4c54e-dc77-447c-8879-c62192f94160",
+            "first_batch": 0,
+            "last_batch": 0,
+            "batches": 1,
+            "started": "2026-12-10T13:40:48.706827+00:00"
+          },
+          {
+            "run_id": "ca5c2ef6-7e68-44c9-9d05-c204c9ae3fec",
+            "first_batch": 1,
+            "last_batch": 8,
+            "batches": 8,
+            "started": "2026-12-10T13:41:04.040497+00:00"
+          },
+          {
+            "run_id": "bb96809e-c7fd-4244-b3e1-eb5098a86708",
+            "first_batch": 9,
+            "last_batch": 13,
+            "batches": 5,
+            "started": "2026-12-10T13:41:26.362334+00:00"
+          }
+        ],
+        "batches_total": 14,
+        "ledger": [
+          {
+            "batch_id": 0,
+            "rows": 0,
+            "replays": 0
+          },
+          {
+            "batch_id": 1,
+            "rows": 8,
+            "replays": 1
+          },
+          {
+            "batch_id": 2,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 3,
+            "rows": 8,
+            "replays": 0
+          },
+          {
+            "batch_id": 4,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 5,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 6,
+            "rows": 8,
+            "replays": 0
+          },
+          {
+            "batch_id": 7,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 8,
+            "rows": 8,
+            "replays": 0
+          },
+          {
+            "batch_id": 9,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 10,
+            "rows": 8,
+            "replays": 0
+          },
+          {
+            "batch_id": 11,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 12,
+            "rows": 16,
+            "replays": 0
+          },
+          {
+            "batch_id": 13,
+            "rows": 8,
+            "replays": 0
+          }
+        ],
+        "query_row": {
+          "name": "rec-1210-154002-fault",
+          "starts": 3,
+          "watermark_minutes": 10,
+          "dedup": true,
+          "sink": "idempotent"
+        }
+      }
+    },
+    {
+      "check": "naive (додати до підсумку): той самий повтор подвоїв рівно вікна повтореного пакета",
+      "ok": true,
+      "evidence": {
+        "query": "rec-1210-154002-naive",
+        "replayed": [
+          {
+            "batch_id": 1,
+            "rows": 8,
+            "replays": 1
+          }
+        ],
+        "doubled_windows": 8,
+        "exact_double": true,
+        "examples": [
+          {
+            "cell": [
+              "doc-0001",
+              "2026-12-07T06:00:00.000Z"
+            ],
+            "clean": [
+              17,
+              7
+            ],
+            "naive": [
+              34,
+              14
+            ]
+          },
+          {
+            "cell": [
+              "doc-0002",
+              "2026-12-07T06:00:00.000Z"
+            ],
+            "clean": [
+              5,
+              4
+            ],
+            "naive": [
+              10,
+              8
+            ]
+          },
+          {
+            "cell": [
+              "doc-0003",
+              "2026-12-07T06:00:00.000Z"
+            ],
+            "clean": [
+              5,
+              3
+            ],
+            "naive": [
+              10,
+              6
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

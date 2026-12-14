@@ -95,6 +95,8 @@ dpc:
     - Д4.1   # обидва способи: skew aqe і salt
     - Д4.2   # join broadcast і shuffle
     - Д4.3   # атомарна публікація: runs/<run>/ і вказівник CURRENT
+    - О5.1   # дублікати: сценарій duplicates, dropDuplicatesWithinWatermark(event_id), DEDUP=on|off
+    - О5.3   # два значення допустимого запізнення: WATERMARK_MINUTES=2 і 10, одна партиція
   services:
     api: api
     spark-worker-1: spark-worker-1
@@ -139,6 +141,26 @@ dpc:
     tolerance:
       no_show_share: 1.0e-9
       avg_late_min: 1.0e-9
+  # lab 5: потік arrivals; /v1/panel - фіналізовані вікна, /v1/panel/batch - пакетний розрахунок тих самих правил
+  stream:
+    topic: arrivals            # одна партиція (EVENTS_PARTITIONS=1): глобальний порядок для watermark
+    bootstrap: localhost:9095
+    message_key: doctor_id
+    event_id: event_id
+    event_time: event_time     # ISO 8601 UTC, мілісекунди, Z
+    fields: [event_id, visit_id, doctor_id, late_min, event_time]
+    window: {type: tumbling, minutes: 30}   # [початок, кінець); подія на межі - у наступному вікні
+    watermark_minutes: 10
+    keys: [doctor_id, window_start]
+    exact: [arrivals, late_arrivals]
+    signal: "late_arrivals > 3"
+    # службова подія закриває останні вікна скінченного набору; doctor_id = tick не рахується
+    tick: {doctor_id: tick, visit_id: "-", late_min: 0}
+    generate: "python DPC/tools/generator/generate_events.py DPC/tools/generator/arrivals.spec.json --scenario normal --extend DPC/tools/generator/arrivals_columns.py --out arrivals.jsonl"
+    send: "python DPC/tools/jsonl_to_kafka.py arrivals.jsonl arrivals --key doctor_id"
+    restart: "docker compose kill stream && docker compose up -d stream"   # той самий checkpoint
+    fault: stream_after_sink_before_commit   # docker compose exec api touch /faults/<name>
+    query_param: query         # результати дослідів: /v1/panel?query=<STREAM_QUERY>
 
 # Наскрізний сценарій: пацієнт записується через сайт (Web), кол-центр (DPC) намагається записати
 # того самого пацієнта до того самого лікаря на той самий день — спільне правило відхиляє другий

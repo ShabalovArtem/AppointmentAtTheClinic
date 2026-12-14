@@ -13,7 +13,8 @@ x-api: &api
     RAY_ADDRESS: ray://ray-head:10001
     RUNNER_URL: http://spark-runner:8000
     KAFKA_BOOTSTRAP: kafka:9092
-    EVENTS_TOPIC: ${EVENTS_TOPIC:-events}
+    EVENTS_TOPIC: ${EVENTS_TOPIC:-arrivals}
+    PANEL_QUERY: ${PANEL_QUERY:-main}  # lab 5: the default query of GET /v1/panel
     ETCD_URL: http://etcd:2379
     QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
     WORKERS: ${WORKERS:-4}
@@ -51,8 +52,6 @@ x-spark: &spark
     SPARK_CONF_DIR: /opt/spark-conf
     DATABASE_URL: postgresql://app:app@postgres:5432/app
     KAFKA_BOOTSTRAP: kafka:9092
-    EVENTS_TOPIC: ${EVENTS_TOPIC:-events}
-    WATERMARK_MINUTES: ${WATERMARK_MINUTES:-10}
   volumes:
     - data:/data
     - ./spark/jobs:/jobs:ro
@@ -208,6 +207,11 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # lab 5: the topics outlive the container, as the stream checkpoints in the data volume do; otherwise a
+      # recreated broker starts empty and the checkpoint points past the end of arrivals
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     ports:
       - "${KAFKA_HOST_PORT:-9095}:9095"
     healthcheck:
@@ -224,15 +228,33 @@ services:
       - "/scripts/topics.sh"
     environment:
       BOOTSTRAP: kafka:9092
-      TOPICS: ${EVENTS_TOPIC:-events}:${EVENTS_PARTITIONS:-3}
+      TOPICS: ${EVENTS_TOPIC:-arrivals}:${EVENTS_PARTITIONS:-1}
     volumes:
       - "./configs/kafka:/scripts:ro"
     depends_on:
       kafka:
         condition: service_healthy
     restart: "no"
-  stream:
+  stream:  # lab 5: spark/jobs/stream.py; parameters - README, section DPC ЛР5
     <<: *spark
+    environment:
+      SPARK_CONF_DIR: /opt/spark-conf
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: kafka:9092
+      EVENTS_TOPIC: ${EVENTS_TOPIC:-arrivals}
+      STREAM_QUERY: ${STREAM_QUERY:-main}
+      WINDOW_MINUTES: ${WINDOW_MINUTES:-30}
+      WATERMARK_MINUTES: ${WATERMARK_MINUTES:-10}
+      DEDUP: ${DEDUP:-on}
+      SINK: ${SINK:-idempotent}
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-0}
+      STATE_PARTITIONS: ${STATE_PARTITIONS:-4}
+      FAULTS: "on"
+    volumes:
+      - data:/data
+      - dpc-faults:/faults
+      - ./spark/jobs:/jobs:ro
+      - ./configs/spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
     command:
       - "sh"
       - "-c"
@@ -272,3 +294,4 @@ services:
 volumes:
   data:
   dpc-faults:
+  kafka-data:
