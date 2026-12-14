@@ -1,0 +1,174 @@
+{
+  "passed": 5,
+  "total": 5,
+  "mode": "unprotected",
+  "role": "assigner-unsafe",
+  "day": "wl-unprotected",
+  "write_delay_ms": 2000,
+  "slot_id": 7,
+  "p0": "wl-2f2a88f02dce4b5b",
+  "p1": "wl-0ae9c007a159405d",
+  "generation_a": 48,
+  "generation_b": 50,
+  "history_ok": false,
+  "checks": [
+    {
+      "check": "A підготував запис S -> P1 до паузи; пауза довша за TTL",
+      "ok": true,
+      "evidence": {
+        "prepared": "{\"time\": \"2026-12-14T11:56:55.210Z\", \"instance\": \"coordinator-a\", \"event\": \"assign.prepared\", \"generation\": 48, \"slot_id\": 7, \"waitlist_id\": \"wl-0ae9c007a159405d\", \"patient_id\": \"p-lab6-b09e8240\", \"operation_id\": \"9804662b-8b1f-4c22-9289-c985743d2360\"}",
+        "paused_s": 5.61,
+        "ttl_s": 5
+      }
+    },
+    {
+      "check": "B отримав роль з більшим поколінням і зареєстрував його на ресурсі до запису A",
+      "ok": true,
+      "evidence": {
+        "generation_a": 48,
+        "generation_b": 50,
+        "coordinator": {
+          "role": "assigner-unsafe",
+          "key": "/roles/assigner-unsafe",
+          "owner": "coordinator-b",
+          "generation": 50,
+          "lease_ttl_s": 4,
+          "registered": {
+            "generation": 50,
+            "owner": "coordinator-b",
+            "registered_at": "2026-12-14T11:56:58.911Z"
+          },
+          "handover_complete": true
+        }
+      }
+    },
+    {
+      "check": "B запропонував S терміновому пацієнтові P0",
+      "ok": true,
+      "evidence": {
+        "seq": 42,
+        "kind": "assign",
+        "owner": "coordinator-b",
+        "generation": 50,
+        "current_generation": 50,
+        "operation_id": "18dfb394-1ee4-48ad-8cb4-5c672bea0c8c",
+        "slot_id": 7,
+        "waitlist_id": "wl-2f2a88f02dce4b5b",
+        "result": "OK",
+        "fenced": false,
+        "at": "2026-12-14T11:57:00.921Z"
+      }
+    },
+    {
+      "check": "без перевірки покоління запізнілий запис A прийнято (OK)",
+      "ok": true,
+      "evidence": {
+        "a_write": {
+          "seq": 43,
+          "kind": "assign",
+          "owner": "coordinator-a",
+          "generation": 48,
+          "current_generation": 50,
+          "operation_id": "9804662b-8b1f-4c22-9289-c985743d2360",
+          "slot_id": 7,
+          "waitlist_id": "wl-0ae9c007a159405d",
+          "result": "OK",
+          "fenced": false,
+          "at": "2026-12-14T11:57:01.249Z"
+        },
+        "writes_of_a_after": [],
+        "a_log": [
+          "{\"time\": \"2026-12-14T11:57:01.246Z\", \"instance\": \"coordinator-a\", \"event\": \"role.lost\", \"reason\": \"lease expired\", \"generation\": 48, \"lease\": \"7587899567954241975\", \"held_s\": 9.076}",
+          "{\"time\": \"2026-12-14T11:57:01.251Z\", \"instance\": \"coordinator-a\", \"event\": \"assign.result\", \"generation\": 48, \"slot_id\": 7, \"waitlist_id\": \"wl-0ae9c007a159405d\", \"operation_id\": \"9804662b-8b1f-4c22-9289-c985743d2360\", \"result\": \"OK\", \"current_generation\": 50}"
+        ],
+        "history_check": {
+          "role": "assigner-unsafe",
+          "ok": false,
+          "checks": {
+            "no_stale_accepted_after_registration": false,
+            "no_unregistered_accepted": true,
+            "generations_increase": true,
+            "one_patient_per_slot": false,
+            "invariant_ok[wl-unprotected]": false
+          },
+          "operations": 4,
+          "results": {
+            "establish:OK": 2,
+            "assign:OK": 2
+          },
+          "registrations": [
+            48,
+            50
+          ],
+          "stale_accepted": [
+            {
+              "seq": 43,
+              "kind": "assign",
+              "owner": "coordinator-a",
+              "generation": 48,
+              "current_generation": 50,
+              "operation_id": "9804662b-8b1f-4c22-9289-c985743d2360",
+              "slot_id": 7,
+              "waitlist_id": "wl-0ae9c007a159405d",
+              "result": "OK",
+              "fenced": false,
+              "at": "2026-12-14T11:57:01.249Z"
+            }
+          ],
+          "unregistered_accepted": [],
+          "slots_with_two_patients": {
+            "7": [
+              "wl-0ae9c007a159405d",
+              "wl-2f2a88f02dce4b5b"
+            ]
+          },
+          "days": {
+            "wl-unprotected": {
+              "waiting": 0,
+              "offered_entries": 2,
+              "free_slots": 0,
+              "offered_slots": 1,
+              "invariant_ok": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "check": "порушення видно: слот S запропоновано двом пацієнтам, інваріант дня порушено",
+      "ok": true,
+      "evidence": {
+        "slots_with_two_patients": {
+          "7": [
+            "wl-0ae9c007a159405d",
+            "wl-2f2a88f02dce4b5b"
+          ]
+        },
+        "days": {
+          "wl-unprotected": {
+            "waiting": 0,
+            "offered_entries": 2,
+            "free_slots": 0,
+            "offered_slots": 1,
+            "invariant_ok": false
+          }
+        },
+        "stale_accepted": [
+          {
+            "seq": 43,
+            "kind": "assign",
+            "owner": "coordinator-a",
+            "generation": 48,
+            "current_generation": 50,
+            "operation_id": "9804662b-8b1f-4c22-9289-c985743d2360",
+            "slot_id": 7,
+            "waitlist_id": "wl-0ae9c007a159405d",
+            "result": "OK",
+            "fenced": false,
+            "at": "2026-12-14T11:57:01.249Z"
+          }
+        ]
+      }
+    }
+  ]
+}

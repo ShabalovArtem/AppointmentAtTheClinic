@@ -2,7 +2,7 @@
 # Кол-центр подає запит на запис; запит потрапляє в обмежену чергу, обробник перевіряє поліс
 # у страховій і займає слоти дня лікаря (doctor_day).
 # x-course позначає ролі для засобу перевірки: receiver, request-state, resource-state.
-# Маршрути ЛР6 (/v1/coordinator, /v1/history) додаються разом із реалізацією.
+# ЛР6: /v1/coordinator, /v1/history - роль і її історія; /v1/assignments - захищений запис (перевірка покоління).
 # "{uuid}" у прикладі стає новим ідентифікатором у кожному запиті.
 openapi: 3.1.0
 info:
@@ -794,12 +794,509 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /v1/coordinator:
+    get:
+      operationId: getCoordinator
+      summary: Власник ролі й покоління (ЛР6, О6.1)
+      description: |
+        Власник - значення ключа `/roles/<role>` в etcd (лінеаризовне читання), покоління - його `create_revision`,
+        `lease_ttl_s` - залишок оренди. `registered` - покоління, зареєстроване на ресурсі. Поки
+        `handover_complete = false`, новий власник ще не зареєструвався і його записи відхиляються.
+      parameters:
+        - $ref: "#/components/parameters/Role"
+      responses:
+        "200":
+          description: Власник у etcd і покоління на ресурсі
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Coordinator"
+              example:
+                role: assigner
+                key: /roles/assigner
+                owner: coordinator-b
+                generation: 6
+                lease_ttl_s: 4
+                registered:
+                  generation: 6
+                  owner: coordinator-b
+                  registered_at: "2026-12-14T11:50:41.032Z"
+                handover_complete: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/coordinator/generations:
+    post:
+      operationId: registerGeneration
+      summary: Реєстрація покоління новим власником (ЛР6, О6.2)
+      description: |
+        Приймається покоління, не менше за зареєстроване (повтор того самого - теж `OK`); менше - `409 STALE`.
+        Спроба записується в історію в тій самій транзакції. Рядок ролі блокується `FOR UPDATE`, тож реєстрація
+        чекає завершення записів попереднього покоління.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, owner, generation]
+              properties:
+                role:
+                  type: string
+                  pattern: "^[a-z0-9-]{1,64}$"
+                owner:
+                  type: string
+                  pattern: "^[A-Za-z0-9._-]{1,64}$"
+                generation:
+                  type: integer
+                  minimum: 1
+                  description: create_revision ключа ролі в etcd
+            example:
+              role: assigner
+              owner: coordinator-b
+              generation: 6
+      responses:
+        "200":
+          description: Покоління зареєстровано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    const: OK
+                  role:
+                    type: string
+                  owner:
+                    type: string
+                  generation:
+                    type: integer
+                  previous_generation:
+                    type:
+                      - integer
+                      - "null"
+                  registered_at:
+                    type: string
+                    format: date-time
+                  history_seq:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/FencingRejected"
+  /v1/history:
+    get:
+      operationId: getHistory
+      summary: Історія операцій ролі (ЛР6, О6.3)
+      description: |
+        Реєстрації й записи з результатом перевірки в порядку `seq`. Реєстрація й запис серіалізовані блокуванням
+        рядка ролі, тож порядок `seq` відповідає порядку фіксації. Сторінки - `?after=<next_after>`.
+      parameters:
+        - $ref: "#/components/parameters/Role"
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 1000
+      responses:
+        "200":
+          description: Операції після `after`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role:
+                    type: string
+                  next_after:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HistoryItem"
+              example:
+                role: assigner
+                next_after: 9
+                items:
+                  - seq: 8
+                    kind: establish
+                    owner: coordinator-b
+                    generation: 6
+                    current_generation: 4
+                    operation_id: null
+                    slot_id: null
+                    waitlist_id: null
+                    result: OK
+                    fenced: true
+                    at: "2026-12-14T11:50:41.031Z"
+                  - seq: 9
+                    kind: assign
+                    owner: coordinator-a
+                    generation: 4
+                    current_generation: 6
+                    operation_id: b40608c4-96cf-4532-86b3-0dfcfa695bc0
+                    slot_id: 2
+                    waitlist_id: wl-102a8c0c35dc4b86
+                    result: STALE
+                    fenced: true
+                    at: "2026-12-14T11:50:45.288Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/waitlist:
+    post:
+      operationId: joinWaitlist
+      summary: Поставити пацієнта в чергу очікування до дня лікаря (ЛР6)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [doctor_day_id, patient_id]
+              properties:
+                doctor_day_id:
+                  type: string
+                patient_id:
+                  type: string
+                priority:
+                  enum: [urgent, normal]
+                  default: normal
+            example:
+              doctor_day_id: wl-fenced
+              patient_id: p-1001
+              priority: normal
+      responses:
+        "201":
+          description: Запис черги
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitlistEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      operationId: getWaitlist
+      summary: Черга й звільнені слоти дня; інваріант «один пацієнт на слот» (ЛР6)
+      x-course: resource-state
+      parameters:
+        - name: doctor_day_id
+          in: query
+          required: true
+          schema:
+            type: string
+          example: wl-fenced
+      responses:
+        "200":
+          description: Стан дня. invariant_ok - кожен пацієнт зі станом offered тримає рівно один слот, жоден слот не має двох
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  doctor_day_id:
+                    type: string
+                  unprotected_test:
+                    type: boolean
+                  waiting:
+                    type: integer
+                  offered_entries:
+                    type: integer
+                  free_slots:
+                    type: integer
+                  offered_slots:
+                    type: integer
+                  invariant_ok:
+                    type: boolean
+                  entries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WaitlistEntry"
+                  slots:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FreedSlot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/waitlist/work:
+    get:
+      operationId: getWaitlistWork
+      summary: Робота розподільника - вільні слоти й пацієнти в порядку черги (ЛР6)
+      description: Без `doctor_day_id` - усі дні, крім тестових `unprotected_test`.
+      parameters:
+        - name: doctor_day_id
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Вільні слоти (найстаріші першими) і пацієнти (терміновий пріоритет, далі час постановки)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slots:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        doctor_day_id:
+                          type: string
+                  waiting:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        doctor_day_id:
+                          type: string
+                        patient_id:
+                          type: string
+                        priority:
+                          enum: [urgent, normal]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/assignments:
+    post:
+      operationId: assignSlot
+      summary: Пропозиція звільненого слоту пацієнтові - захищений запис ролі (ЛР6, О6.2)
+      description: |
+        Одна транзакція: рядок ролі `FOR SHARE` → перевірка покоління → дедуплікація `(generation, operation_id)` →
+        зміна слоту й запису черги → рядок історії. Покоління менше за зареєстроване - `STALE`, більше -
+        `UNREGISTERED`; той самий `operation_id` із тими самими даними - `REPLAY` без повторного ефекту, з іншими -
+        `CONFLICT`. Відмова теж записується в історію. `FENCING=off` вимикає перевірку покоління лише на днях
+        `unprotected_test`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, owner, generation, operation_id, slot_id, waitlist_id]
+              properties:
+                role:
+                  type: string
+                  pattern: "^[a-z0-9-]{1,64}$"
+                owner:
+                  type: string
+                generation:
+                  type: integer
+                  minimum: 1
+                operation_id:
+                  type: string
+                  description: стабільний ідентифікатор операції; повтор після втраченої відповіді - той самий
+                slot_id:
+                  type: integer
+                waitlist_id:
+                  type: string
+            example:
+              role: assigner
+              owner: coordinator-b
+              generation: 6
+              operation_id: 3f8a2f7e-1c55-4d1e-9a51-2b6b2c1f0e11
+              slot_id: 2
+              waitlist_id: wl-110a7c16b39a4f99
+      responses:
+        "200":
+          description: OK або REPLAY
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    enum: [OK, REPLAY]
+                  role:
+                    type: string
+                  generation:
+                    type: integer
+                  current_generation:
+                    type: integer
+                  operation_id:
+                    type: string
+                  slot_id:
+                    type: integer
+                  waitlist_id:
+                    type: string
+                  history_seq:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/FencingRejected"
+        "422":
+          description: Слот і запис черги належать різним дням
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
 components:
   securitySchemes:
     apiToken:
       type: http
       scheme: bearer
   schemas:
+    Coordinator:
+      type: object
+      properties:
+        role:
+          type: string
+        key:
+          type: string
+        owner:
+          type:
+            - string
+            - "null"
+          description: значення ключа ролі в etcd; null - роль вільна
+        generation:
+          type:
+            - integer
+            - "null"
+          description: create_revision ключа ролі
+        lease_ttl_s:
+          type:
+            - integer
+            - "null"
+        registered:
+          type:
+            - object
+            - "null"
+          properties:
+            generation:
+              type: integer
+            owner:
+              type: string
+            registered_at:
+              type: string
+              format: date-time
+        handover_complete:
+          type: boolean
+    HistoryItem:
+      type: object
+      properties:
+        seq:
+          type: integer
+        kind:
+          enum: [establish, assign]
+        owner:
+          type: string
+        generation:
+          type: integer
+        current_generation:
+          type:
+            - integer
+            - "null"
+          description: зареєстроване покоління в момент перевірки
+        operation_id:
+          type:
+            - string
+            - "null"
+        slot_id:
+          type:
+            - integer
+            - "null"
+        waitlist_id:
+          type:
+            - string
+            - "null"
+        result:
+          enum: [OK, STALE, UNREGISTERED, REPLAY, CONFLICT]
+        fenced:
+          type: boolean
+          description: false - перевірку покоління вимкнено (FENCING=off, день unprotected_test)
+        at:
+          type: string
+          format: date-time
+    WaitlistEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        doctor_day_id:
+          type: string
+        patient_id:
+          type: string
+        priority:
+          enum: [urgent, normal]
+        state:
+          enum: [waiting, offered]
+        created_at:
+          type: string
+          format: date-time
+        offered_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+    FreedSlot:
+      type: object
+      properties:
+        id:
+          type: integer
+        doctor_day_id:
+          type: string
+        booking_id:
+          type:
+            - string
+            - "null"
+        freed_at:
+          type: string
+          format: date-time
+        offered_to:
+          type:
+            - string
+            - "null"
+        offered_generation:
+          type:
+            - integer
+            - "null"
+        offered_at:
+          type:
+            - string
+            - "null"
+          format: date-time
     ReportRefresh:
       type: object
       additionalProperties: false
@@ -943,6 +1440,23 @@ components:
           type: integer
         detail:
           type: string
+    FencingProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            instance:
+              type: string
+            result:
+              enum: [STALE, UNREGISTERED, CONFLICT]
+            generation:
+              type: integer
+            current_generation:
+              type:
+                - integer
+                - "null"
+            history_seq:
+              type: integer
     BookingCreate:
       type: object
       required:
@@ -1125,6 +1639,14 @@ components:
             richardson:
               type: object
   parameters:
+    Role:
+      name: role
+      in: query
+      required: false
+      description: Роль; типово COORD_ROLE (assigner)
+      schema:
+        type: string
+        pattern: "^[a-z0-9-]{1,64}$"
     StreamQuery:
       name: query
       in: query
@@ -1158,6 +1680,23 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    FencingRejected:
+      description: |
+        Відмову зафіксовано в історії; поле result - STALE (покоління застаріле), UNREGISTERED (не зареєстроване)
+        або CONFLICT (operation_id уже використано з іншими даними); current_generation - зареєстроване покоління
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/FencingProblem"
+          example:
+            type: https://example.edu/problems/stale-generation
+            title: The generation is older than the registered one
+            status: 409
+            instance: /v1/assignments
+            result: STALE
+            generation: 4
+            current_generation: 6
+            history_seq: 9
     ShuttingDown:
       description: Сервіс завершує роботу й нових запитів не приймає
       headers:

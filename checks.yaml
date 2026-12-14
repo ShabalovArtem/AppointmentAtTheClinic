@@ -97,6 +97,7 @@ dpc:
     - Д4.3   # атомарна публікація: runs/<run>/ і вказівник CURRENT
     - О5.1   # дублікати: сценарій duplicates, dropDuplicatesWithinWatermark(event_id), DEDUP=on|off
     - О5.3   # два значення допустимого запізнення: WATERMARK_MINUTES=2 і 10, одна партиція
+    - О6.3   # пауза старого власника, історія й перевірка однією командою; без захисту - FENCING=off
   services:
     api: api
     spark-worker-1: spark-worker-1
@@ -161,6 +162,23 @@ dpc:
     restart: "docker compose kill stream && docker compose up -d stream"   # той самий checkpoint
     fault: stream_after_sink_before_commit   # docker compose exec api touch /faults/<name>
     query_param: query         # результати дослідів: /v1/panel?query=<STREAM_QUERY>
+  # lab 6: роль «розподільник скасованих слотів»; покоління = create_revision ключа ролі в etcd
+  coordination:
+    etcd: http://localhost:2379
+    role: assigner
+    key: /roles/assigner
+    lease_ttl_s: 5
+    coordinators: [coordinator-a, coordinator-b]
+    owner: /v1/coordinator               # owner, generation, registered.generation, handover_complete
+    register: /v1/coordinator/generations
+    protected_write: /v1/assignments     # 409 result: STALE | UNREGISTERED | CONFLICT; 200 result: OK | REPLAY
+    history: /v1/history                 # ?role=&after=; seq - порядок фіксації
+    resource: /v1/waitlist?doctor_day_id=wl-fenced   # ok_field: invariant_ok
+    test_days: {fenced: wl-fenced, unprotected: wl-unprotected}
+    unprotected: "FENCING=off (лише дні unprotected_test), роль assigner-unsafe"
+    pause: "docker compose pause coordinator-a && sleep 9 && docker compose unpause coordinator-a"
+    write_window: WRITE_DELAY_MS        # пауза координатора між перевіркою права й записом
+    check: "python DPC/experiments/lab6/history_check.py --role assigner --day wl-fenced"
 
 # Наскрізний сценарій: пацієнт записується через сайт (Web), кол-центр (DPC) намагається записати
 # того самого пацієнта до того самого лікаря на той самий день — спільне правило відхиляє другий

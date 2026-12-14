@@ -1,0 +1,197 @@
+{
+  "passed": 3,
+  "total": 3,
+  "role": "assigner",
+  "lease_ttl_s": 5,
+  "rounds": 5,
+  "stats": {
+    "stop": {
+      "to_new_owner_s": {
+        "min": 0.287,
+        "median": 0.303,
+        "max": 0.394
+      },
+      "to_registered_s": {
+        "min": 0.287,
+        "median": 0.303,
+        "max": 0.394
+      }
+    },
+    "kill": {
+      "to_new_owner_s": {
+        "min": 4.384,
+        "median": 4.698,
+        "max": 4.816
+      },
+      "to_registered_s": {
+        "min": 4.384,
+        "median": 4.698,
+        "max": 4.816
+      }
+    }
+  },
+  "checks": [
+    {
+      "check": "роль щоразу переходить до резерву з більшим поколінням (create_revision)",
+      "ok": true,
+      "evidence": {
+        "stop": [
+          {
+            "action": "stop",
+            "stopped": "coordinator-b",
+            "expected_new_owner": "coordinator-a",
+            "old_generation": 54,
+            "new_owner": "coordinator-a",
+            "new_generation": 56,
+            "command_s": 0.438,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 0.303,
+            "to_registered_s": 0.303
+          },
+          {
+            "action": "stop",
+            "stopped": "coordinator-a",
+            "expected_new_owner": "coordinator-b",
+            "old_generation": 56,
+            "new_owner": "coordinator-b",
+            "new_generation": 58,
+            "command_s": 0.512,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 0.394,
+            "to_registered_s": 0.394
+          },
+          {
+            "action": "stop",
+            "stopped": "coordinator-b",
+            "expected_new_owner": "coordinator-a",
+            "old_generation": 58,
+            "new_owner": "coordinator-a",
+            "new_generation": 60,
+            "command_s": 0.437,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 0.317,
+            "to_registered_s": 0.317
+          },
+          {
+            "action": "stop",
+            "stopped": "coordinator-a",
+            "expected_new_owner": "coordinator-b",
+            "old_generation": 60,
+            "new_owner": "coordinator-b",
+            "new_generation": 62,
+            "command_s": 0.415,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 0.287,
+            "to_registered_s": 0.287
+          },
+          {
+            "action": "stop",
+            "stopped": "coordinator-b",
+            "expected_new_owner": "coordinator-a",
+            "old_generation": 62,
+            "new_owner": "coordinator-a",
+            "new_generation": 64,
+            "command_s": 0.403,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 0.29,
+            "to_registered_s": 0.29
+          }
+        ],
+        "kill": [
+          {
+            "action": "kill",
+            "stopped": "coordinator-a",
+            "expected_new_owner": "coordinator-b",
+            "old_generation": 64,
+            "new_owner": "coordinator-b",
+            "new_generation": 66,
+            "command_s": 0.391,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 4.384,
+            "to_registered_s": 4.384
+          },
+          {
+            "action": "kill",
+            "stopped": "coordinator-b",
+            "expected_new_owner": "coordinator-a",
+            "old_generation": 66,
+            "new_owner": "coordinator-a",
+            "new_generation": 68,
+            "command_s": 0.465,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 4.698,
+            "to_registered_s": 4.698
+          },
+          {
+            "action": "kill",
+            "stopped": "coordinator-a",
+            "expected_new_owner": "coordinator-b",
+            "old_generation": 68,
+            "new_owner": "coordinator-b",
+            "new_generation": 70,
+            "command_s": 0.388,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 4.605,
+            "to_registered_s": 4.684
+          },
+          {
+            "action": "kill",
+            "stopped": "coordinator-b",
+            "expected_new_owner": "coordinator-a",
+            "old_generation": 70,
+            "new_owner": "coordinator-a",
+            "new_generation": 72,
+            "command_s": 0.372,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 4.701,
+            "to_registered_s": 4.701
+          },
+          {
+            "action": "kill",
+            "stopped": "coordinator-a",
+            "expected_new_owner": "coordinator-b",
+            "old_generation": 72,
+            "new_owner": "coordinator-b",
+            "new_generation": 74,
+            "command_s": 0.383,
+            "vacant_seen_s": null,
+            "to_new_owner_s": 4.816,
+            "to_registered_s": 4.816
+          }
+        ]
+      }
+    },
+    {
+      "check": "stop (відкликання оренди): перехід швидший за TTL",
+      "ok": true,
+      "evidence": {
+        "to_new_owner_s": {
+          "min": 0.287,
+          "median": 0.303,
+          "max": 0.394
+        },
+        "to_registered_s": {
+          "min": 0.287,
+          "median": 0.303,
+          "max": 0.394
+        }
+      }
+    },
+    {
+      "check": "kill (сплив оренди): перехід не раніше 2/3 TTL і не пізніше TTL + 2 с",
+      "ok": true,
+      "evidence": {
+        "to_new_owner_s": {
+          "min": 4.384,
+          "median": 4.698,
+          "max": 4.816
+        },
+        "to_registered_s": {
+          "min": 4.384,
+          "median": 4.698,
+          "max": 4.816
+        }
+      }
+    }
+  ]
+}

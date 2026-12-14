@@ -1,6 +1,6 @@
 """Усі підготовлені перевірки виконаних пунктів однією командою (методичка Web, розд. 1.8).
 
-Із кореня проєкту (стек запущено: docker compose up -d --build nginx api publisher worker external-sim spark-runner spark-worker-1 spark-worker-2 stream):
+Із кореня проєкту (стек запущено: docker compose up -d --build nginx api publisher worker external-sim spark-runner spark-worker-1 spark-worker-2 stream coordinator-a coordinator-b):
     python experiments/check_all.py --reset            # обидва курси
     python experiments/check_all.py --reset --only web # web | dpc | joint
 
@@ -77,6 +77,10 @@ def steps(out: Path) -> list[Step]:
         Step("dpc", "О5.1, О5.2, О5.5", [f"{DPC}/lab5/stream_check.py", *o("d5")]),
         Step("dpc", "О5.3", [f"{DPC}/lab5/lateness.py", "--no-dedup-runs", *o("d5l")]),
         Step("dpc", "О5.4", [f"{DPC}/lab5/recovery.py", *o("d5r")]),
+        Step("dpc", "О6.1", [f"{DPC}/lab6/takeover.py", "--rounds", "2", *o("d6t")]),
+        Step("dpc", "О6.2, О6.3 із захистом", [f"{DPC}/lab6/stale_owner.py", *o("d6f")]),
+        Step("dpc", "О6.3 без захисту (порушення видно)", [f"{DPC}/lab6/stale_owner.py", "--mode", "unprotected",
+                                                           *o("d6u")]),
         Step("joint", "два канали на один день", ["experiments/joint/both_channels.py", *o("j")], [RESET_WEB, RESET_JOINT]),
     ]
 

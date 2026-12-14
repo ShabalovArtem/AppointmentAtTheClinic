@@ -9,7 +9,8 @@ Where each lab plugs in (item numbers of the guide):
                     table and fault("after_effect_before_ack")
   lab 4 (reports.py) POST /v1/reports/main/refresh calls the Spark runner (RUNNER_URL)
   lab 5 (panel.py)  GET /v1/panel, /v1/panel/batch: finalized windows of the stream job, batch comparison
-  TODO (O6.x)       GET /v1/coordinator, /v1/history; coordinators are separate processes
+  lab 6 (coordination.py, waitlist.py) GET /v1/coordinator, /v1/history, generation registration and the
+                    fenced assignment of freed slots; coordinators are separate processes (../coordinator)
 Protect your /v1 routers with `dependencies=[Depends(auth.require_token)]`.
 """
 
@@ -19,7 +20,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import booking, compute, config, db, middleware, panel, problems, receiver, reports, service
+from . import (booking, compute, config, coordination, db, middleware, panel, problems, receiver, reports, service,
+               waitlist)
 from .jsonlog import log
 
 
@@ -52,3 +54,5 @@ app.include_router(compute.router)  # lab 2: parallel integration, histogram, ca
 app.include_router(receiver.router)  # lab 3: effect receiver for Ray tasks
 app.include_router(reports.router)  # lab 4: Spark report and its independent reference
 app.include_router(panel.router)  # lab 5: stream results and the batch comparison
+app.include_router(coordination.router)  # lab 6: role owner, generations, history
+app.include_router(waitlist.router)  # lab 6: waitlist and the fenced assignment of freed slots

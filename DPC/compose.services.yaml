@@ -30,7 +30,8 @@ x-api: &api
     EXECUTION: ${EXECUTION:-ray}
     IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-4}
     RECEIVER_DELAY_MS: ${RECEIVER_DELAY_MS:-0}
-    FENCING: ${FENCING:-on}
+    COORD_ROLE: ${COORD_ROLE:-assigner}  # lab 6: the role GET /v1/coordinator shows by default
+    FENCING: ${FENCING:-on}  # lab 6 (O6.3): off - no generation check, only on unprotected_test days
     FAULTS: "on"
   volumes:
     - data:/data
@@ -80,6 +81,10 @@ x-coordinator: &coordinator
     API_URL: http://api:8000
     API_TOKEN: ${API_TOKEN:-dev-token}
     LEASE_TTL_S: ${LEASE_TTL_S:-5}
+    ROLE: ${COORD_ROLE:-assigner}  # lab 6: etcd key /roles/<ROLE>; parameters - coordinator/main.py
+    WORK_DAYS: ${WORK_DAYS:-}
+    POLL_S: ${POLL_S:-0.5}
+    WRITE_DELAY_MS: ${WRITE_DELAY_MS:-0}
     FAULTS: "on"
   volumes:
     - dpc-faults:/faults

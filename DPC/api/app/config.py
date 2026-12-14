@@ -53,7 +53,10 @@ RECEIVER_URL = os.environ.get("RECEIVER_URL", "http://api:8000")  # where Ray ta
 RECEIVER_TIMEOUT_S = _float("RECEIVER_TIMEOUT_S", 30.0)
 RAY_TASK_MAX_RETRIES = _int("RAY_TASK_MAX_RETRIES", 3)  # retries after a system failure of the worker (O3.1)
 RAY_TASK_CPUS = _float("RAY_TASK_CPUS", 0.5)
-FENCING = os.environ.get("FENCING", "on") == "on"  # O6.3
+# lab 6: the coordinated role and fencing on the resource
+COORD_ROLE = os.environ.get("COORD_ROLE", "assigner")  # role of GET /v1/coordinator; etcd key /roles/<role>
+# O6.3: off disables the generation check, and only on doctor days marked unprotected_test
+FENCING = os.environ.get("FENCING", "on") == "on"
 
 PROBLEM_BASE = os.environ.get("PROBLEM_BASE", "https://example.edu/problems/")
 
