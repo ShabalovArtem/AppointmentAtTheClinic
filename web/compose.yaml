@@ -41,6 +41,12 @@ x-server: &server
     STATEMENT_TIMEOUT_MS: ${STATEMENT_TIMEOUT_MS:-2000}
     REQUEST_BUDGET_S: ${REQUEST_BUDGET_S:-5}
     RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-120}
+    # lab 6: flag cache, graceful shutdown (app/serve.py); stop_grace_period below is longer than any of them
+    FLAG_CACHE_S: ${FLAG_CACHE_S:-2}
+    DRAIN_DELAY_S: ${DRAIN_DELAY_S:-2}
+    SHUTDOWN_TIMEOUT_S: ${SHUTDOWN_TIMEOUT_S:-20}
+    GATEWAY_DRAIN_S: ${GATEWAY_DRAIN_S:-5}
+    WORKER_DRAIN_S: ${WORKER_DRAIN_S:-20}
     FAULTS: "on"
   depends_on:
     migrate:

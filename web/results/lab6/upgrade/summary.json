@@ -1,0 +1,331 @@
+{
+  "passed": 25,
+  "total": 25,
+  "log": [
+    {
+      "step": "1. версія N: app-a, app-b, api - v1; схема до 011"
+    },
+    {
+      "check": "писачі - версія N",
+      "ok": true,
+      "evidence": {
+        "app-a": "1",
+        "app-b": "1",
+        "api": "1"
+      }
+    },
+    {
+      "check": "N: записи на 1 і 2 слоти",
+      "ok": true,
+      "evidence": {
+        "app-a": 201,
+        "app-b": 201
+      }
+    },
+    {
+      "step": "2. розширення 011-012 під працюючою N"
+    },
+    {
+      "check": "міграції 011, 012 застосовано",
+      "ok": true,
+      "evidence": {
+        "applied": [
+          "011",
+          "012"
+        ],
+        "log": [
+          "applied  011_visit_types_expand.sql",
+          "applied  012_booking_visit_type_missing.notx.sql"
+        ]
+      }
+    },
+    {
+      "check": "N після розширення: створення й читання",
+      "ok": true,
+      "evidence": {
+        "create": 201,
+        "read": 200,
+        "row": {
+          "id": "bk-8ed3bba8878a4a52b29b",
+          "slots": 1,
+          "visit_type": null,
+          "status": "held"
+        }
+      }
+    },
+    {
+      "step": "3. app-a -> v2, прапорець вимкнено: змішаний стан"
+    },
+    {
+      "check": "N+1 пише тип (подвійний запис) і віддає нове поле",
+      "ok": true,
+      "evidence": {
+        "status": 201,
+        "row": {
+          "id": "bk-3612f3f75ff34205be00",
+          "slots": 2,
+          "visit_type": "examination",
+          "status": "held"
+        }
+      }
+    },
+    {
+      "check": "N+1 читає рядок N: тип за запасним правилом",
+      "ok": true,
+      "evidence": {
+        "response": "examination",
+        "row": {
+          "id": "bk-b171f79580874b54aded",
+          "slots": 2,
+          "visit_type": null,
+          "status": "held"
+        }
+      }
+    },
+    {
+      "check": "N читає рядок N+1: поле не знає й не віддає",
+      "ok": true,
+      "evidence": {
+        "status": 200,
+        "slots": 2
+      }
+    },
+    {
+      "check": "прапорець вимкнено: visit_type відхиляє і N+1, і N (однаково)",
+      "ok": true,
+      "evidence": {
+        "N+1": [
+          422,
+          [
+            {
+              "field": "body.slots",
+              "message": "Field required"
+            },
+            {
+              "field": "body.visit_type",
+              "message": "Extra inputs are not permitted"
+            }
+          ]
+        ],
+        "N": [
+          422,
+          [
+            {
+              "field": "body.slots",
+              "message": "Field required"
+            },
+            {
+              "field": "body.visit_type",
+              "message": "Extra inputs are not permitted"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "check": "той самий ключ: перша спроба на N, повтор на N+1 - той самий запис",
+      "ok": true,
+      "evidence": {
+        "N": [
+          201,
+          "bk-fdee900de64e4cb09f9d"
+        ],
+        "N+1": [
+          201,
+          "bk-fdee900de64e4cb09f9d"
+        ]
+      }
+    },
+    {
+      "check": "кол-центр N пише рядок без типу",
+      "ok": true,
+      "evidence": {
+        "id": "l6-3b25035c0c23",
+        "slots": 2,
+        "visit_type": null,
+        "status": "confirmed"
+      }
+    },
+    {
+      "step": "4. спроба ввімкнути прапорець у змішаному стані"
+    },
+    {
+      "check": "відмова: є писачі v1 і рядки без типу",
+      "ok": true,
+      "evidence": "refused: 10675 bookings without visit_type: run `python -m app.backfill visit-types`; writers of another version: {'http://app-b:8000': '1', 'http://api:8000': '1'}"
+    },
+    {
+      "step": "5. повернення N до межі: app-a -> v1"
+    },
+    {
+      "check": "N після повернення: створює і читає записи N+1",
+      "ok": true,
+      "evidence": {
+        "create": 201,
+        "read_new_row": 200,
+        "new_row_after": {
+          "id": "bk-3612f3f75ff34205be00",
+          "slots": 2,
+          "visit_type": "examination",
+          "status": "held"
+        },
+        "row_by_N": {
+          "id": "bk-2cf6e10a1b9549fabf68",
+          "slots": 1,
+          "visit_type": null,
+          "status": "held"
+        }
+      }
+    },
+    {
+      "step": "6. усі писачі -> v2; заповнення порціями"
+    },
+    {
+      "check": "заповнення: рядків без типу 0",
+      "ok": true,
+      "evidence": {
+        "before": 10676,
+        "backfill": "updated 10676 in 54 batches; without visit_type: 0",
+        "check": "bookings without visit_type: 0"
+      }
+    },
+    {
+      "check": "заповнення відповідає кількості слотів",
+      "ok": true,
+      "evidence": "consultation = 1 слот, examination = 2"
+    },
+    {
+      "step": "7. прапорець: перевірка пройдена - ввімкнено"
+    },
+    {
+      "check": "ввімкнено після перевірки",
+      "ok": true,
+      "evidence": "{\"time\": \"2026-12-15T13:53:19.769+00:00\", \"instance\": \"app-a\", \"event\": \"flag.changed\", \"flag\": \"visit-types\", \"enabled\": true, \"note\": \"enabled after check\"}\nvisit-types: on; writers {'http://app-a:8000': '2', 'http://app-b:8000': '2', 'http://api:8000': '2'}"
+    },
+    {
+      "check": "нова поведінка",
+      "ok": true,
+      "evidence": {
+        "examination": [
+          201,
+          2
+        ],
+        "no type": [
+          201,
+          "consultation",
+          1
+        ],
+        "mismatch": [
+          422,
+          "https://example.edu/problems/slots-mismatch"
+        ],
+        "old {slots: 2}": [
+          201,
+          "examination"
+        ],
+        "unknown": [
+          422,
+          "https://example.edu/problems/unknown-visit-type"
+        ]
+      }
+    },
+    {
+      "check": "кол-центр N+1 пише тип",
+      "ok": true,
+      "evidence": {
+        "id": "l6-78ff4a07d82a",
+        "slots": 2,
+        "visit_type": "examination",
+        "status": "confirmed"
+      }
+    },
+    {
+      "step": "8. повернення N після прапорця, до скорочення"
+    },
+    {
+      "check": "N скасовує огляд, створений N+1: повертає 2 слоти; пише рядок без типу",
+      "ok": true,
+      "evidence": {
+        "cancel": 200,
+        "slots_taken": [
+          1366,
+          1365
+        ],
+        "row_by_N": {
+          "id": "bk-5bdeddee089e40a8ace0",
+          "slots": 1,
+          "visit_type": null,
+          "status": "held"
+        }
+      }
+    },
+    {
+      "check": "назад: v2, дозаповнення, прапорець",
+      "ok": true,
+      "evidence": {
+        "backfill": "updated 1 in 1 batches; without visit_type: 0",
+        "flag": "{\"time\": \"2026-12-15T13:53:34.652+00:00\", \"instance\": \"app-a\", \"event\": \"flag.changed\", \"flag\": \"visit-types\", \"enabled\": true, \"note\": \"enabled after check\"}\nvisit-types: on; writers {'http://app-a:8000': '2', 'http://app-b:8000': '2', 'http://api:8000': '2'}"
+      }
+    },
+    {
+      "step": "9. скорочення 013 - межа повернення"
+    },
+    {
+      "check": "013 застосовано: visit_type NOT NULL",
+      "ok": true,
+      "evidence": [
+        "011",
+        "012",
+        "013"
+      ]
+    },
+    {
+      "check": "база відхиляє огляд на 1 слот (складений ключ)",
+      "ok": true,
+      "evidence": "0"
+    },
+    {
+      "check": "N за межею: створення запису - 500 (NOT NULL)",
+      "ok": true,
+      "evidence": {
+        "status": 500,
+        "body": {
+          "type": "https://example.edu/problems/internal-error",
+          "title": "Internal server error",
+          "status": 500,
+          "instance": "/v1/bookings"
+        }
+      }
+    },
+    {
+      "step": "10. за межею: down-скрипт 013, потім знову вперед"
+    },
+    {
+      "check": "після down 013 N створює записи; рядків не змінено",
+      "ok": true,
+      "evidence": {
+        "status": 201,
+        "row": {
+          "id": "bk-3f09a31afc42432ca5e4",
+          "slots": 1,
+          "visit_type": null,
+          "status": "held"
+        }
+      }
+    },
+    {
+      "check": "кінцевий стан: усі писачі v2, 013, прапорець увімкнено, без рядків без типу",
+      "ok": true,
+      "evidence": {
+        "app-a": "2",
+        "app-b": "2",
+        "api": "2"
+      }
+    },
+    {
+      "check": "інваріант 1 дня dd-main",
+      "ok": true,
+      "evidence": 1366
+    }
+  ]
+}

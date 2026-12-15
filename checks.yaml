@@ -26,6 +26,8 @@ web:
     - Д5.6   # буфер з'єднання SEND_BUFFER=64 кадри; переповнення — 1013, дочитування з історії
     - Д5.7   # least_conn: 20 з'єднань до й після перезапуску шлюзу
     - Д5.8   # строк зберігання стрічки; застарілий курсор — 410
+    - О6.2   # сумісність: збережені запити клієнта N (lab6.compat.replay), подія схеми 1 новим обробником
+    - О6.4   # поступове оновлення app-a, app-b, worker, publisher, gateway-a, gateway-b під навантаженням
   # Користувачі для засобу: --user reader=patient1:patient-pass --user reader2=patient2:patient-pass
   #                         --user staff=registrar:registrar-pass
   role_names:
@@ -76,6 +78,30 @@ web:
     attempts: 5               # WORKER_ATTEMPTS
     replay: "docker compose exec worker python -m app.dlq replay"
   rate_limit: 120   # Д2.1: змінювальних запитів на хвилину на користувача (RATE_LIMIT_PER_MIN)
+  lab6:
+    # О6.1: типи прийому (consultation — 1 слот, examination — 2) за прапорцем visit-types
+    flag: visit-types
+    flag_status: "docker compose exec app-a python -m app.flags status"
+    flag_enable: "docker compose exec app-a python -m app.flags enable visit-types"   # відмовить без перевірки даних
+    backfill: "docker compose exec app-a python -m app.backfill visit-types"
+    migrate_expand: "MIGRATE_TO=012 docker compose run --rm migrate"                   # 011-012: розширення
+    migrate_contract: "docker compose run --rm migrate"                                # 013: скорочення = межа повернення N
+    contract_down: migrations/down/013_visit_types_contract.down.sql
+    previous_version:
+      commit: 0b90550
+      images: "git archive 0b90550:web/server | docker build -t project-web:v1 -"
+    compat:
+      replay: web/docs/client-v1.json   # формат web/docs/compat-table.md; від імені patient1
+    graceful:
+      ready_draining: 503             # /ready після SIGTERM
+      drain_delay_s: 2                # DRAIN_DELAY_S: обслуговує, далі закриває слухача
+      shutdown_timeout_s: 20          # SHUTDOWN_TIMEOUT_S: розпочаті запити
+      gateway_close: 1012             # порціями протягом GATEWAY_DRAIN_S = 5 с
+      slow_request: "/debug/sleep?seconds=4.5"   # лише FAULTS=on
+    rolling:
+      order: [app-a, app-b, worker, publisher, gateway-a, gateway-b]
+      script: web/tools/rolling-update.sh
+      max_error_share: 0.005
 
 dpc:
   openapi: DPC/openapi.yaml

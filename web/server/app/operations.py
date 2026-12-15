@@ -22,6 +22,7 @@ from . import db
 from . import idempotency
 from . import outbox
 from . import ratelimit
+from . import visit_types
 from .auth import User
 from .jsonlog import log
 from .problems import MEDIA_TYPE, Problem
@@ -91,8 +92,9 @@ async def _start(conn: psycopg.AsyncConnection, booking_id: str,
     # блокування запису впорядковує перевірку «живої операції немає» з іншими запитами й зі зміною стану
     booking = await (
         await conn.execute(
-            """SELECT id, patient_id, doctor_day_id, slots, status, expires_at, expires_at <= now() AS hold_over
-               FROM booking WHERE id = %s AND patient_id = %s FOR NO KEY UPDATE""",
+            f"""SELECT id, patient_id, doctor_day_id, slots, {visit_types.SQL_TYPE} AS visit_type, status, expires_at,
+                      expires_at <= now() AS hold_over
+               FROM booking b WHERE id = %s AND patient_id = %s FOR NO KEY UPDATE""",
             (booking_id, user_id),
         )
     ).fetchone()
@@ -120,9 +122,11 @@ async def _start(conn: psycopg.AsyncConnection, booking_id: str,
             (op_id, user_id, booking_id),
         )
     ).fetchone()
-    await outbox.add(conn, outbox.DOMAIN_EVENTS, "coverage.requested", subject=op_id, version=row["version"],
+    # ЛР6: схема 2 додає visit_type; slots лишається, тож обробник N розбирає подію як раніше
+    await outbox.add(conn, outbox.DOMAIN_EVENTS, "coverage.requested", subject=op_id, version=row["version"], schema=2,
                      data={"operation_id": op_id, "booking_id": booking_id, "patient_id": user_id,
-                           "doctor_day_id": booking["doctor_day_id"], "slots": booking["slots"]})
+                           "doctor_day_id": booking["doctor_day_id"], "slots": booking["slots"],
+                           "visit_type": booking["visit_type"]})
     headers = {"Location": f"/v1/operations/{op_id}", "Retry-After": str(config.OPERATION_RETRY_AFTER_S)}
     return 202, operation_json(row), headers
 

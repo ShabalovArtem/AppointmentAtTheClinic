@@ -396,8 +396,12 @@ async def check_policy(patient_id: str) -> bool:
     return not patient_id.startswith("invalid-")
 
 
-_INSERT_BOOKING = """INSERT INTO booking (id, channel, request_id, patient_id, doctor_day_id, slots, status)
-                     VALUES (%s, 'call-center', %s, %s, %s, %s, 'confirmed')"""
+# Web ЛР6: тип прийому (міграція 011) - кол-центр бронює кількість слотів, тип - за нею, як і запасне правило Web.
+# Без цього кол-центр лишився б «старим писачем» і крок скорочення 013 (NOT NULL) зламав би його записи.
+INSERT_BOOKING = """INSERT INTO booking (id, channel, request_id, patient_id, doctor_day_id, slots, status, visit_type)
+                     SELECT v.id, 'call-center', v.request_id, v.patient_id, v.doctor_day_id, v.slots, 'confirmed',
+                            CASE v.slots WHEN 1 THEN 'consultation' ELSE 'examination' END
+                     FROM (VALUES (%s, %s, %s, %s, %s::integer)) AS v (id, request_id, patient_id, doctor_day_id, slots)"""
 
 
 async def _book_locked(job: Job) -> None:
@@ -418,7 +422,7 @@ async def _book_locked(job: Job) -> None:
             )["reason"]
             if reason is None:
                 await conn.execute(
-                    _INSERT_BOOKING, (job.request_id, job.request_id, job.patient_id, job.doctor_day_id, job.slots)
+                    INSERT_BOOKING, (job.request_id, job.request_id, job.patient_id, job.doctor_day_id, job.slots)
                 )
             state = "done" if reason is None else "rejected"
             await _set_state(conn, job, state, reason)
@@ -457,7 +461,7 @@ async def _book_unprotected(job: Job) -> None:
                 (day["slots_taken"] + job.slots, job.doctor_day_id),
             )
             await conn.execute(
-                _INSERT_BOOKING, (job.request_id, job.request_id, job.patient_id, job.doctor_day_id, job.slots)
+                INSERT_BOOKING, (job.request_id, job.request_id, job.patient_id, job.doctor_day_id, job.slots)
             )
             await _set_state(conn, job, "done", None)
         except psycopg.errors.UniqueViolation:

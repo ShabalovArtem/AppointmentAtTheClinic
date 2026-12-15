@@ -70,6 +70,17 @@ READY_WAIT_S = _float("READY_WAIT_S", 5.0)  # a new connection waits this long f
 FEED_LIMIT_MAX = _int("FEED_LIMIT_MAX", 100)
 NOTIFICATION_RETENTION_H = _int("NOTIFICATION_RETENTION_H", 720)  # D5.8: older feed rows are deleted
 
+# lab 6: version, feature flags, graceful shutdown
+# Version of this code; GET /health reports it. Version N (before lab 6) has no field, so its absence means "1".
+VERSION = "2"
+FLAG_CACHE_S = _float("FLAG_CACHE_S", 2.0)  # how long an instance trusts a read flag value
+# instances that write bookings: `python -m app.flags enable` asks each one for its version
+FLAG_WRITERS = os.environ.get("FLAG_WRITERS", "http://app-a:8000,http://app-b:8000,http://api:8000").split(",")
+DRAIN_DELAY_S = _float("DRAIN_DELAY_S", 2.0)  # after SIGTERM: /ready is 503, requests are still served
+SHUTDOWN_TIMEOUT_S = _float("SHUTDOWN_TIMEOUT_S", 20.0)  # started requests may take this long, then cancelled
+GATEWAY_DRAIN_S = _float("GATEWAY_DRAIN_S", 5.0)  # the gateway closes its connections (1012) over this window
+WORKER_DRAIN_S = _float("WORKER_DRAIN_S", 20.0)  # the event in hand may finish this long; else not acknowledged
+
 PROBLEM_BASE = os.environ.get("PROBLEM_BASE", "https://example.edu/problems/")
 
 FAULTS = os.environ.get("FAULTS", "off") == "on"

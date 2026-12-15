@@ -19,6 +19,7 @@ import psycopg
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import booking as call_center
 from . import config, db
 from .auth import require_token
 from .jsonlog import log
@@ -75,8 +76,7 @@ async def receive_effect(body: EffectIn) -> dict[str, Any]:
                     )["reason"]
                     if reason is None:
                         await conn.execute(
-                            """INSERT INTO booking (id, channel, request_id, patient_id, doctor_day_id, slots, status)
-                               VALUES (%s, 'call-center', %s, %s, %s, %s, 'confirmed')""",
+                            call_center.INSERT_BOOKING,
                             (body.effect_key, body.effect_key, body.patient_id, body.doctor_day_id, body.slots),
                         )
                         decision, booking_id = "done", body.effect_key

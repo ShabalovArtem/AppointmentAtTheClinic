@@ -1,0 +1,114 @@
+{
+  "passed": 8,
+  "total": 8,
+  "log": [
+    {
+      "step": "1. збережені запити клієнта N -> сервер N+1"
+    },
+    {
+      "check": "клієнт N, прапорець вимкнено (nginx)",
+      "ok": true,
+      "evidence": "16/16 кроків"
+    },
+    {
+      "check": "клієнт N, прапорець увімкнено (nginx)",
+      "ok": true,
+      "evidence": "16/16 кроків"
+    },
+    {
+      "check": "клієнт N, прапорець увімкнено (app-a напряму)",
+      "ok": true,
+      "evidence": "16/16 кроків"
+    },
+    {
+      "check": "клієнт N, прапорець увімкнено (app-b напряму)",
+      "ok": true,
+      "evidence": "16/16 кроків"
+    },
+    {
+      "step": "2. клієнт N+1 -> сервер N і N+1"
+    },
+    {
+      "check": "GET /v1/visit-types: N - 404 (клієнт N+1 лишає вибір слотів), N+1 - перелік і стан прапорця",
+      "ok": true,
+      "evidence": {
+        "N": 404,
+        "N+1": {
+          "enabled": true,
+          "default": "consultation",
+          "items": [
+            {
+              "code": "consultation",
+              "slots": 1,
+              "slot_minutes": 15,
+              "title": "Консультація"
+            },
+            {
+              "code": "examination",
+              "slots": 2,
+              "slot_minutes": 15,
+              "title": "Огляд"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "step": "3. подія схеми 1 (N) -> обробник N+1"
+    },
+    {
+      "check": "обробник N+1 завершив операцію за подією схеми 1; страхова отримала тип за слотами",
+      "ok": true,
+      "evidence": {
+        "operation": "succeeded",
+        "result": {
+          "booking_id": "bk-45dd31ee00d74317b9ca",
+          "coverage_id": "ins-80deab0160",
+          "booking_status": "confirmed"
+        },
+        "insurer_request": {
+          "booking_id": "bk-45dd31ee00d74317b9ca",
+          "patient_id": "p-78014605605e",
+          "doctor_day_id": "dd-main",
+          "slots": 2,
+          "visit_type": "examination"
+        }
+      }
+    },
+    {
+      "step": "4. подія схеми 2 (N+1) -> обробник N"
+    },
+    {
+      "check": "обробник N завершив операцію за подією схеми 2 (нові поля пропущено)",
+      "ok": true,
+      "evidence": {
+        "schemaversion": "2",
+        "operation": "failed",
+        "insurer_request": {
+          "booking_id": "bk-7b3ba1af2dc943aa9a14",
+          "patient_id": "p-9603e80bca41",
+          "doctor_day_id": "dd-main",
+          "slots": 2
+        }
+      }
+    },
+    {
+      "step": "5. невідома схема 3 -> карантин"
+    },
+    {
+      "check": "невідома схема - карантин domain-events.dlq, операцію не змінено, страхову не викликано",
+      "ok": true,
+      "evidence": {
+        "log": {
+          "time": "2026-12-15T13:54:20.317+00:00",
+          "instance": "worker",
+          "event": "event.quarantined",
+          "reason": "unknown-schema:3",
+          "attempts": 0,
+          "source": "domain-events/1/3550"
+        },
+        "operation": "pending"
+      }
+    }
+  ]
+}

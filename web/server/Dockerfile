@@ -17,4 +17,5 @@ COPY app ./app
 RUN mkdir -p /faults
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+# exec form: SIGTERM reaches Python itself (O6.3); app.serve adds the drain phase before uvicorn stops
+CMD ["python", "-m", "app.serve"]

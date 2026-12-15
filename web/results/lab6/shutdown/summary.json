@@ -1,0 +1,288 @@
+{
+  "passed": 11,
+  "total": 11,
+  "log": [
+    {
+      "step": "A. app-a: SIGTERM під час довгого запиту"
+    },
+    {
+      "check": "/ready = 503 одразу після SIGTERM",
+      "ok": true,
+      "evidence": {
+        "ready": [
+          503,
+          {
+            "status": "draining"
+          },
+          0.33
+        ]
+      }
+    },
+    {
+      "check": "протягом DRAIN_DELAY_S запити ще обслуговуються, далі слухача закрито",
+      "ok": true,
+      "evidence": {
+        "health_during": [
+          200,
+          0.34
+        ],
+        "refused_at_s": 2.35
+      }
+    },
+    {
+      "check": "розпочатий запит (4,5 с) завершено 200 уже після закриття слухача",
+      "ok": true,
+      "evidence": {
+        "status": 200,
+        "body": {
+          "slept_s": 4.5,
+          "instance": "app-a",
+          "draining": true
+        },
+        "finished_at_s": 4.0
+      }
+    },
+    {
+      "check": "через nginx за час завершення - без помилок",
+      "ok": true,
+      "evidence": {
+        "served": {
+          "app-a": 54,
+          "app-b": 131
+        },
+        "errors": []
+      }
+    },
+    {
+      "check": "журнал: draining -> stop_accepting -> inflight_done (1 запит) -> app.stopped",
+      "ok": true,
+      "evidence": [
+        {
+          "time": "2026-12-15T13:54:28.526+00:00",
+          "instance": "app-a",
+          "event": "process.draining",
+          "signal": "SIGTERM",
+          "drain_delay_s": 2.0
+        },
+        {
+          "time": "2026-12-15T13:54:30.585+00:00",
+          "instance": "app-a",
+          "event": "process.stop_accepting",
+          "drained_s": 2.06,
+          "open_connections": 2
+        },
+        {
+          "time": "2026-12-15T13:54:32.290+00:00",
+          "instance": "app-a",
+          "event": "process.inflight_done",
+          "busy_at_close": 1,
+          "waited_s": 1.7
+        },
+        {
+          "time": "2026-12-15T13:54:32.290+00:00",
+          "instance": "app-a",
+          "event": "app.stopped"
+        }
+      ]
+    },
+    {
+      "step": "B. worker: SIGTERM під час обробки події"
+    },
+    {
+      "check": "подію в обробці доведено й підтверджено, потім вихід; після запуску повтору немає",
+      "ok": true,
+      "evidence": {
+        "operation": "succeeded",
+        "stop_s": 4.9,
+        "log": [
+          {
+            "time": "2026-12-15T13:54:35.785+00:00",
+            "instance": "worker",
+            "event": "worker.draining",
+            "limit_s": 20.0
+          },
+          {
+            "time": "2026-12-15T13:54:40.108+00:00",
+            "instance": "worker",
+            "event": "coverage.finished",
+            "operation_id": "op-4e180c31994646918b66",
+            "event_id": "01a279fb-ce17-77c9-9ab6-e486a648852f",
+            "status": "succeeded",
+            "outcome": "accepted",
+            "attempts": 1
+          },
+          {
+            "time": "2026-12-15T13:54:40.110+00:00",
+            "instance": "worker",
+            "event": "worker.drained",
+            "seconds": 4.33,
+            "timed_out": false
+          }
+        ],
+        "processed": 1
+      }
+    },
+    {
+      "step": "B2. worker: WORKER_DRAIN_S = 0,2 с - подія не встигає"
+    },
+    {
+      "check": "без підтвердження: подію доставлено знову, той самий ключ страхової - один ефект",
+      "ok": true,
+      "evidence": {
+        "at_stop": "running",
+        "log": [
+          {
+            "time": "2026-12-15T13:55:03.472+00:00",
+            "instance": "worker",
+            "event": "worker.drain_timeout",
+            "limit_s": 0.2
+          },
+          {
+            "time": "2026-12-15T13:55:03.474+00:00",
+            "instance": "worker",
+            "event": "worker.drained",
+            "seconds": 0.2,
+            "timed_out": true
+          }
+        ],
+        "final": "succeeded",
+        "processed_marks": "1",
+        "insurer_effects": 1
+      }
+    },
+    {
+      "step": "C. gateway-a: SIGTERM з 10 з'єднаннями"
+    },
+    {
+      "check": "/ready = 503; нове рукостискання напряму - 503; через nginx - на gateway-b",
+      "ok": true,
+      "evidence": {
+        "ready": [
+          503,
+          {
+            "status": "draining"
+          },
+          0.33
+        ],
+        "direct_handshake": 503,
+        "via_nginx": "gateway-b"
+      }
+    },
+    {
+      "check": "усі 10 закрито кодом 1012 порціями протягом вікна (не разом)",
+      "ok": true,
+      "evidence": {
+        "codes": [
+          1012
+        ],
+        "close_s": [
+          0.34,
+          0.34,
+          1.34,
+          1.34,
+          2.34,
+          2.34,
+          3.34,
+          3.34,
+          4.34,
+          4.34
+        ]
+      }
+    },
+    {
+      "check": "журнал шлюзу: draining, 5 порцій, drained (0 лишилось), потім stop_accepting",
+      "ok": true,
+      "evidence": [
+        {
+          "time": "2026-12-15T13:55:10.093+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.draining",
+          "connections": 10,
+          "window_s": 5.0,
+          "batches": 5
+        },
+        {
+          "time": "2026-12-15T13:55:10.093+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drain_batch",
+          "batch": 1,
+          "closed": 2,
+          "left": 10
+        },
+        {
+          "time": "2026-12-15T13:55:10.097+00:00",
+          "instance": "gateway-a",
+          "event": "ws.rejected",
+          "reason": "draining"
+        },
+        {
+          "time": "2026-12-15T13:55:11.094+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drain_batch",
+          "batch": 2,
+          "closed": 2,
+          "left": 8
+        },
+        {
+          "time": "2026-12-15T13:55:12.094+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drain_batch",
+          "batch": 3,
+          "closed": 2,
+          "left": 6
+        },
+        {
+          "time": "2026-12-15T13:55:13.094+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drain_batch",
+          "batch": 4,
+          "closed": 2,
+          "left": 4
+        },
+        {
+          "time": "2026-12-15T13:55:14.094+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drain_batch",
+          "batch": 5,
+          "closed": 2,
+          "left": 2
+        },
+        {
+          "time": "2026-12-15T13:55:14.194+00:00",
+          "instance": "gateway-a",
+          "event": "gateway.drained",
+          "left": 0
+        },
+        {
+          "time": "2026-12-15T13:55:14.204+00:00",
+          "instance": "gateway-a",
+          "event": "process.stop_accepting",
+          "drained_s": 4.15,
+          "open_connections": 10
+        }
+      ]
+    },
+    {
+      "step": "D. publisher: SIGTERM під час потоку подій"
+    },
+    {
+      "check": "публікатор вийшов між порціями; решту надіслав після запуску",
+      "ok": true,
+      "evidence": {
+        "unpublished_at_stop": 72,
+        "log": [
+          {
+            "time": "2026-12-15T13:55:27.311+00:00",
+            "instance": "publisher",
+            "event": "publisher.drained"
+          },
+          {
+            "time": "2026-12-15T13:55:27.313+00:00",
+            "instance": "publisher",
+            "event": "process.stopped"
+          }
+        ]
+      }
+    }
+  ]
+}

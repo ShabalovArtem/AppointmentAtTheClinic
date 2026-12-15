@@ -11,7 +11,8 @@ router = APIRouter()
 @router.get("/health")
 async def health() -> dict[str, str]:
     """Liveness without the database: item O1.2 measures its p95 under full load."""
-    return {"status": "ok", "instance": config.INSTANCE}
+    # version: Web ЛР6 - `python -m app.flags enable` перевіряє, що кол-центр уже пише тип прийому
+    return {"status": "ok", "instance": config.INSTANCE, "version": "2"}
 
 
 @router.get("/metrics")

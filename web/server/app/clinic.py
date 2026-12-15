@@ -31,6 +31,7 @@ from . import db
 from . import idempotency
 from . import notifications
 from . import outbox
+from . import visit_types
 from .auth import Staff, User
 from .faults import fault
 from .jsonlog import log
@@ -95,12 +96,20 @@ class BookingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")  # невідомі поля (status, patient_id, ...) -> 422
 
     doctor_day_id: str = Field(pattern=ID_PATTERN)
-    slots: int = Field(ge=1, le=2)
+    # ЛР6: тип прийому визначає тривалість; slots - поле клієнта N, лишається чинним (visit_types.py)
+    visit_type: str | None = Field(default=None, pattern=ID_PATTERN)
+    slots: int | None = Field(default=None, ge=1, le=2)
     visit_reason: Text | None = Field(default=None, max_length=500)
+
+    def fingerprint_payload(self) -> dict[str, Any]:
+        """Відбиток ключа ідемпотентності - як у версії N: тіло N не має visit_type. Інакше повтор із тим самим
+        ключем, перша спроба якого потрапила на N, а друга на N+1, отримав би 422 «інше тіло»."""
+        return {k: v for k, v in self.model_dump().items() if not (k in ("visit_type", "slots") and v is None)}
 
 
 _BOOKING_SELECT = """
-    SELECT b.id, b.channel, b.patient_id, b.doctor_day_id, b.slots, b.visit_reason, b.status, b.version,
+    SELECT b.id, b.channel, b.patient_id, b.doctor_day_id, b.slots, """ + visit_types.SQL_TYPE + """ AS visit_type,
+           b.visit_reason, b.status, b.version,
            b.created_at, b.expires_at, b.cancelled_at, b.cancel_reason, b.coverage_id, d.day, d.clinic_tz, d.price_minor, d.currency,
            doc.id AS doctor_id, doc.full_name AS doctor_name, doc.specialty
     FROM booking b
@@ -120,6 +129,7 @@ def _booking_json(r: dict[str, Any]) -> dict[str, Any]:
         "day": r["day"].isoformat(),
         "clinic_tz": r["clinic_tz"],
         "slots": r["slots"],
+        "visit_type": r["visit_type"],  # ЛР6: нове поле; клієнт N його не читає
         "visit_reason": r["visit_reason"],
         # вартість: ціна слоту x кількість слотів, цілі копійки
         "price": {"amount_minor": r["price_minor"] * r["slots"], "currency": r["currency"].strip()},
@@ -200,14 +210,15 @@ async def create_booking(
     ресурс -> записати бронювання -> зберегти відповідь у ключі. 201 надсилається після COMMIT."""
     key = idempotency.require_key(idempotency_key)
     await ratelimit.check(user)
-    request_hash = idempotency.fingerprint(body.model_dump())
+    request_hash = idempotency.fingerprint(body.fingerprint_payload())
+    visit_type, slots = await visit_types.resolve(body.visit_type, body.slots)
     booking_id = f"bk-{uuid.uuid4().hex[:20]}"
     replay = None
     try:
         async with db.connection() as conn, conn.transaction():
             replay = await idempotency.claim(conn, user["id"], idempotency.CREATE_BOOKING, key, request_hash)
             if replay is None:
-                status, payload, headers = await _create(conn, body, user, booking_id)
+                status, payload, headers = await _create(conn, body, visit_type, slots, user, booking_id)
                 await idempotency.finish(conn, user["id"], idempotency.CREATE_BOOKING, key, status, payload, headers)
         # тут транзакцію (ключ + запис пацієнта + збережена відповідь) уже зафіксовано
     except idempotency.LockTimeout:
@@ -221,37 +232,39 @@ async def create_booking(
 
     fault("after_commit_before_response")  # О2.3: зміну зафіксовано, а відповідь клієнт не отримає
     if status == 201:
-        log("booking.created", booking_id=booking_id, doctor_day_id=body.doctor_day_id, slots=body.slots)
+        log("booking.created", booking_id=booking_id, doctor_day_id=body.doctor_day_id, slots=slots, visit_type=visit_type)
     return JSONResponse(payload, status_code=status, headers=headers,
                         media_type="application/json" if status < 400 else "application/problem+json")
 
 
-async def _create(conn: psycopg.AsyncConnection, body: BookingCreate, user: dict[str, Any],
-                  booking_id: str) -> tuple[int, dict[str, Any], dict[str, str]]:
+async def _create(conn: psycopg.AsyncConnection, body: BookingCreate, visit_type: str, slots: int,
+                  user: dict[str, Any], booking_id: str) -> tuple[int, dict[str, Any], dict[str, str]]:
     """Предметна частина. Повертає (статус, тіло, заголовки) — і успіх, і відмову за правилом,
     щоб повтор із тим самим ключем отримав ту саму відповідь. Точка збереження відкочує зайняті
     слоти, якщо запис порушує інваріант 2 (один активний запис до лікаря на день)."""
     try:
         async with conn.transaction():  # SAVEPOINT
-            reason = await _take_slots(conn, body.doctor_day_id, body.slots)
+            reason = await _take_slots(conn, body.doctor_day_id, slots)
             if reason is not None:
                 status, title = _REFUSALS[reason]
                 return status, _problem_body(status, reason, title,
-                                             f"doctor_day_id={body.doctor_day_id}, slots={body.slots}"), {}
+                                             f"doctor_day_id={body.doctor_day_id}, slots={slots}"), {}
             created = await (
                 await conn.execute(
-                    """INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, visit_reason, status, expires_at)
-                       VALUES (%s, 'web', %s, %s, %s, %s, 'held', now() + make_interval(mins => %s))
+                    """INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, visit_type, visit_reason,
+                                           status, expires_at)
+                       VALUES (%s, 'web', %s, %s, %s, %s, %s, 'held', now() + make_interval(mins => %s))
                        RETURNING version, expires_at""",
-                    (booking_id, user["id"], body.doctor_day_id, body.slots, body.visit_reason, config.HOLD_MINUTES),
+                    (booking_id, user["id"], body.doctor_day_id, slots, visit_type, body.visit_reason,
+                     config.HOLD_MINUTES),
                 )
             ).fetchone()
             # О4.2: подія фіксується разом із записом; у брокер її передасть публікатор
             await outbox.add(conn, outbox.DOMAIN_EVENTS, "booking.created", subject=booking_id,
-                             version=created["version"],
+                             version=created["version"], schema=2,
                              data={"booking_id": booking_id, "patient_id": user["id"], "channel": "web",
-                                   "doctor_day_id": body.doctor_day_id, "slots": body.slots, "status": "held",
-                                   "expires_at": created["expires_at"].isoformat()})
+                                   "doctor_day_id": body.doctor_day_id, "slots": slots, "visit_type": visit_type,
+                                   "status": "held", "expires_at": created["expires_at"].isoformat()})
     except psycopg.errors.UniqueViolation:
         return 409, _problem_body(409, "already-booked",
                                   "Patient already has an active booking with this doctor on this day",

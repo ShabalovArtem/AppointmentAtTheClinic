@@ -4,7 +4,7 @@ import {session} from "../core/storage.js";
 import {call} from "./api.js";
 import {currentUser} from "./auth.js";
 import {checkCoverage} from "./coverage.js";
-import {CANCEL_UA, dayText, momentText, money, okHtml, problemHtml, statusBadge} from "./format.js";
+import {CANCEL_UA, dayText, momentText, money, okHtml, problemHtml, statusBadge, VISIT_UA} from "./format.js";
 
 const bookingsById = new Map();
 
@@ -42,7 +42,7 @@ export async function loadAllBookings() {
             return `<tr>
             <td class="mono">${esc(b.id)}<br><small class="muted">${b.channel === "call-center" ? "кол-центр" : "сайт"}${b.visit_reason ? ` · ${esc(b.visit_reason)}` : ""}</small></td>
             <td>${esc(b.doctor?.full_name ?? b.doctor_day_id)}<br><small class="muted">${esc(b.doctor?.specialty ?? "")} · ${dayText(b.day)}</small></td>
-            <td class="num">${esc(b.slots)}</td><td class="num">${money(b.price)}</td>
+            <td class="num">${esc(b.slots)}${b.visit_type ? `<br><small class="muted">${esc(VISIT_UA[b.visit_type] ?? b.visit_type)}</small>` : ""}</td><td class="num">${money(b.price)}</td>
             <td>${statusBadge(b.status)}${b.cancel_reason ? `<br><small class="muted">${esc(CANCEL_UA[b.cancel_reason] ?? b.cancel_reason)}</small>` : ""}${b.coverage_id ? `<br><small class="muted">поліс: ${esc(b.coverage_id)}</small>` : ""}</td>
             <td>${b.status === "held" ? momentText(b.expires_at, b.clinic_tz) : "—"}</td>
             <td>${b.status === "held" && b.channel === "web" ? `<button class="btn" data-coverage="${esc(b.id)}">Перевірити поліс</button><br>` : ""}${active ? `<button class="btn" data-reason="${esc(b.id)}">Причина</button><br>

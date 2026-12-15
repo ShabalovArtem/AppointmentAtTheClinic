@@ -4,13 +4,17 @@
 asyncapi: 3.0.0
 info:
   title: Клініка — події частини Web
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Події публікує лише публікатор (сервіс publisher) з таблиці outbox; запис події й зміна предметного стану —
     одна транзакція. Повторна публікація надсилає той самий конверт із тим самим `id` (гарантія «не менше
     одного разу»; дублікати відсіює обробник за парою «обробник, id події» в processed_event).
     Ключ повідомлення — ідентифікатор сутності (`subject`): події однієї сутності читаються по порядку.
     Версія сутності — розширення CloudEvents `entityversion`.
+    ЛР6: версія схеми `data` — розширення `schemaversion` (немає — 1). booking.created і coverage.requested схеми 2
+    додають `visit_type`, решта полів незмінна: обробник версії 1 розбирає схему 2 як раніше (FORWARD), обробник
+    версії 2 читає схему 1 через адаптер (тип за кількістю слотів, той самий id події) — BACKWARD. Невідома схема
+    (наприклад, 3) — у карантин domain-events.dlq з причиною `unknown-schema:<n>`, без вгадування змісту.
 defaultContentType: application/cloudevents+json
 
 servers:
@@ -25,7 +29,8 @@ servers:
     description: |
       Шлюзи gateway-a і gateway-b за nginx (least_conn). Підключення — `?ticket=` з POST /v1/ws-tickets і
       Origin клієнта; інакше 403 на рукостисканні. Коди закриття: 1008 — сесію завершено, 1013 — переповнено
-      буфер з'єднання або шлюз ще не читає брокер, 4000 — немає pong, 1012 — шлюз зупиняється.
+      буфер з'єднання або шлюз ще не читає брокер, 4000 — немає pong, 1012 — шлюз зупиняється (ЛР6: порціями
+      протягом GATEWAY_DRAIN_S; нові рукостискання шлюзу, що завершується, — HTTP 503, nginx передає їх іншому).
 
 channels:
   domainEvents:
@@ -164,6 +169,10 @@ components:
                     type: integer
                     minimum: 1
                     maximum: 2
+                  visit_type:
+                    type: string
+                    enum: [consultation, examination]
+                    description: "Схема 2 (ЛР6): тип прийому; тривалість — slots"
                   status:
                     const: held
                   expires_at:
@@ -215,6 +224,10 @@ components:
                     type: string
                   slots:
                     type: integer
+                  visit_type:
+                    type: string
+                    enum: [consultation, examination]
+                    description: "Схема 2 (ЛР6, обов'язкове в ній); у схемі 1 немає — обробник бере тип за slots"
       examples:
         - payload:
             specversion: "1.0"
@@ -225,12 +238,14 @@ components:
             time: "2026-12-09T13:52:54.100196+00:00"
             datacontenttype: application/json
             entityversion: 1
+            schemaversion: 2
             data:
               operation_id: op-5b7f47193ab14fd7ac08
               booking_id: bk-4b7a29c4a5a9413cb1c1
               patient_id: p-1001
               doctor_day_id: dd-main
               slots: 1
+              visit_type: consultation
     CoverageApproved:
       name: coverage.approved
       title: Страхова зарезервувала покриття; запис confirmed
@@ -433,6 +448,10 @@ components:
         entityversion:
           type: integer
           description: Версія сутності на момент події (розширення CloudEvents)
+        schemaversion:
+          type: integer
+          minimum: 1
+          description: "ЛР6: версія схеми data (розширення CloudEvents); немає — 1"
         data:
           type: object
     CoverageResult:

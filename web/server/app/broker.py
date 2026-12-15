@@ -5,11 +5,12 @@ consumer group a process uses (one per handler, one per gateway or one shared) a
 decisions of labs 4 and 5. With RabbitMQ instead of Kafka write the same two helpers for it.
 """
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from aiokafka.structs import ConsumerRecord
+from aiokafka.structs import ConsumerRecord, OffsetAndMetadata, TopicPartition
 
 from . import config
 
@@ -32,12 +33,15 @@ async def send(
     )
 
 
-async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], Awaitable[None]]) -> None:
-    """Read `topic` in `group_id`; the offset is committed only after `handle` returned.
+async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], Awaitable[None]],
+                  stop: asyncio.Event | None = None) -> None:
+    """Read `topic` in `group_id`; the offset of a record is committed only after `handle` returned.
 
     If `handle` raises, the offset is not committed and the process stops: after a restart the
-    message comes again. Retries with a pause and the quarantine (D4.4) are yours to add.
+    message comes again. O6.3: once `stop` is set, no new record is taken - the one in hand is
+    finished and committed, the rest of the fetched batch stays uncommitted and comes again.
     """
+    stop = stop or asyncio.Event()
     consumer = AIOKafkaConsumer(
         topic,
         bootstrap_servers=config.KAFKA_BOOTSTRAP,
@@ -47,8 +51,14 @@ async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], 
     )
     await consumer.start()
     try:
-        async for record in consumer:
-            await handle(record)
-            await consumer.commit()
+        while not stop.is_set():
+            batch = await consumer.getmany(timeout_ms=500)
+            for tp, records in batch.items():
+                for record in records:
+                    if stop.is_set():
+                        return
+                    await handle(record)
+                    # exactly this record: commit() without arguments would also confirm the unhandled rest of the batch
+                    await consumer.commit({TopicPartition(tp.topic, tp.partition): OffsetAndMetadata(record.offset + 1, "")})
     finally:
         await consumer.stop()

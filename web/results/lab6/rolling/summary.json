@@ -1,0 +1,552 @@
+{
+  "passed": 10,
+  "total": 10,
+  "reports": {
+    "upgrade": {
+      "requests": 10568,
+      "duration_s": 49.5,
+      "rps": 213.3,
+      "statuses": {
+        "200": 7905,
+        "201": 2647,
+        "202": 12,
+        "409": 4
+      },
+      "technical_errors": 0,
+      "technical_share_pct": 0.0,
+      "domain_rejections": 4,
+      "by_route": {
+        "GET days": {
+          "200": 2635
+        },
+        "POST bookings": {
+          "201": 2647,
+          "409": 4
+        },
+        "GET booking": {
+          "200": 2635
+        },
+        "POST cancel": {
+          "200": 2635
+        },
+        "POST coverage": {
+          "202": 12
+        }
+      },
+      "errors_at_s": [],
+      "instances": {
+        "app-a": 5273,
+        "app-b": 5295
+      },
+      "timeline": [
+        {
+          "service": "app-a",
+          "tag": "v2",
+          "started_s": 5.0,
+          "seconds": 3.4,
+          "version": "2"
+        },
+        {
+          "service": "app-b",
+          "tag": "v2",
+          "started_s": 11.4,
+          "seconds": 3.1,
+          "version": "2"
+        },
+        {
+          "service": "worker",
+          "tag": "v2",
+          "started_s": 17.5,
+          "seconds": 1.1,
+          "version": "v2"
+        },
+        {
+          "service": "publisher",
+          "tag": "v2",
+          "started_s": 21.6,
+          "seconds": 1.1,
+          "version": "v2"
+        },
+        {
+          "service": "gateway-a",
+          "tag": "v2",
+          "started_s": 25.7,
+          "seconds": 6.1,
+          "version": "2"
+        },
+        {
+          "service": "gateway-b",
+          "tag": "v2",
+          "started_s": 34.8,
+          "seconds": 6.6,
+          "version": "2"
+        }
+      ],
+      "coverage_ops": {
+        "total": 12,
+        "final": {
+          "succeeded": 9,
+          "failed": 3
+        },
+        "keys_with_more_than_one_effect": []
+      },
+      "feeds": [
+        {
+          "user": "p-c18c682c3415",
+          "head": 10,
+          "applied": 10,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 2,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-807088e8cd5c",
+          "head": 10,
+          "applied": 10,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 1,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-50e38566c0ad",
+          "head": 10,
+          "applied": 10,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 1,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-e9d63711c133",
+          "head": 10,
+          "applied": 10,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 2,
+          "instance_now": "gateway-a"
+        }
+      ],
+      "feed_notifications_sent": 40,
+      "ws_closes": {
+        "1012": 6
+      }
+    },
+    "redeploy": {
+      "requests": 13138,
+      "duration_s": 61.8,
+      "rps": 212.7,
+      "statuses": {
+        "200": 9831,
+        "201": 3287,
+        "202": 10,
+        "409": 10
+      },
+      "technical_errors": 0,
+      "technical_share_pct": 0.0,
+      "domain_rejections": 10,
+      "by_route": {
+        "GET days": {
+          "200": 3277
+        },
+        "POST bookings": {
+          "201": 3287,
+          "409": 10
+        },
+        "GET booking": {
+          "200": 3277
+        },
+        "POST cancel": {
+          "200": 3277
+        },
+        "POST coverage": {
+          "202": 10
+        }
+      },
+      "errors_at_s": [],
+      "instances": {
+        "app-a": 6554,
+        "app-b": 6584
+      },
+      "timeline": [
+        {
+          "service": "app-a",
+          "tag": "v2",
+          "started_s": 5.0,
+          "seconds": 5.1,
+          "version": "2"
+        },
+        {
+          "service": "app-b",
+          "tag": "v2",
+          "started_s": 13.1,
+          "seconds": 5.1,
+          "version": "2"
+        },
+        {
+          "service": "worker",
+          "tag": "v2",
+          "started_s": 21.2,
+          "seconds": 2.6,
+          "version": "v2"
+        },
+        {
+          "service": "publisher",
+          "tag": "v2",
+          "started_s": 26.9,
+          "seconds": 1.2,
+          "version": "v2"
+        },
+        {
+          "service": "gateway-a",
+          "tag": "v2",
+          "started_s": 31.0,
+          "seconds": 9.2,
+          "version": "2"
+        },
+        {
+          "service": "gateway-b",
+          "tag": "v2",
+          "started_s": 43.2,
+          "seconds": 10.4,
+          "version": "2"
+        }
+      ],
+      "coverage_ops": {
+        "total": 10,
+        "final": {
+          "succeeded": 10
+        },
+        "keys_with_more_than_one_effect": []
+      },
+      "feeds": [
+        {
+          "user": "p-71afc8c55d96",
+          "head": 13,
+          "applied": 13,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 2,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-123ec8db1014",
+          "head": 13,
+          "applied": 13,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 1,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-eb72ff8deae6",
+          "head": 13,
+          "applied": 13,
+          "contiguous": true,
+          "duplicates_dropped": 0,
+          "gaps_filled": 0,
+          "reconnects": 1,
+          "instance_now": "gateway-a"
+        },
+        {
+          "user": "p-697774de3e59",
+          "head": 13,
+          "applied": 13,
+          "contiguous": true,
+          "duplicates_dropped": 1,
+          "gaps_filled": 0,
+          "reconnects": 2,
+          "instance_now": "gateway-a"
+        }
+      ],
+      "feed_notifications_sent": 52,
+      "ws_closes": {
+        "1012": 6
+      }
+    }
+  },
+  "log": [
+    {
+      "step": "прохід 1 (оновлення): v1 -> v2"
+    },
+    {
+      "check": "прохід 1 (оновлення): технічних помилок <= 0,5 %",
+      "ok": true,
+      "evidence": {
+        "requests": 10568,
+        "duration_s": 49.5,
+        "technical_errors": 0,
+        "technical_share_pct": 0.0,
+        "domain_rejections": 4,
+        "statuses": {
+          "200": 7905,
+          "201": 2647,
+          "202": 12,
+          "409": 4
+        }
+      }
+    },
+    {
+      "check": "прохід 1 (оновлення): усі сервіси замінено по черзі",
+      "ok": true,
+      "evidence": [
+        {
+          "service": "app-a",
+          "tag": "v2",
+          "started_s": 5.0,
+          "seconds": 3.4,
+          "version": "2"
+        },
+        {
+          "service": "app-b",
+          "tag": "v2",
+          "started_s": 11.4,
+          "seconds": 3.1,
+          "version": "2"
+        },
+        {
+          "service": "worker",
+          "tag": "v2",
+          "started_s": 17.5,
+          "seconds": 1.1,
+          "version": "v2"
+        },
+        {
+          "service": "publisher",
+          "tag": "v2",
+          "started_s": 21.6,
+          "seconds": 1.1,
+          "version": "v2"
+        },
+        {
+          "service": "gateway-a",
+          "tag": "v2",
+          "started_s": 25.7,
+          "seconds": 6.1,
+          "version": "2"
+        },
+        {
+          "service": "gateway-b",
+          "tag": "v2",
+          "started_s": 34.8,
+          "seconds": 6.6,
+          "version": "2"
+        }
+      ]
+    },
+    {
+      "check": "прохід 1 (оновлення): перевірки поліса завершено, ефект на ключ не більше одного",
+      "ok": true,
+      "evidence": {
+        "total": 12,
+        "final": {
+          "succeeded": 9,
+          "failed": 3
+        },
+        "keys_with_more_than_one_effect": []
+      }
+    },
+    {
+      "check": "прохід 1 (оновлення): стрічка сповіщень без пропусків і повторів після заміни шлюзів",
+      "ok": true,
+      "evidence": {
+        "feeds": [
+          {
+            "user": "p-c18c682c3415",
+            "head": 10,
+            "applied": 10,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 2,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-807088e8cd5c",
+            "head": 10,
+            "applied": 10,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 1,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-50e38566c0ad",
+            "head": 10,
+            "applied": 10,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 1,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-e9d63711c133",
+            "head": 10,
+            "applied": 10,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 2,
+            "instance_now": "gateway-a"
+          }
+        ],
+        "ws_closes": {
+          "1012": 6
+        }
+      }
+    },
+    {
+      "check": "після проходу 1: дозаповнено, 013 знову застосовано",
+      "ok": true,
+      "evidence": [
+        "011",
+        "012",
+        "013"
+      ]
+    },
+    {
+      "step": "прохід 2 (повторне розгортання N+1): v2 -> v2"
+    },
+    {
+      "check": "прохід 2 (повторне розгортання N+1): технічних помилок <= 0,5 %",
+      "ok": true,
+      "evidence": {
+        "requests": 13138,
+        "duration_s": 61.8,
+        "technical_errors": 0,
+        "technical_share_pct": 0.0,
+        "domain_rejections": 10,
+        "statuses": {
+          "200": 9831,
+          "201": 3287,
+          "202": 10,
+          "409": 10
+        }
+      }
+    },
+    {
+      "check": "прохід 2 (повторне розгортання N+1): усі сервіси замінено по черзі",
+      "ok": true,
+      "evidence": [
+        {
+          "service": "app-a",
+          "tag": "v2",
+          "started_s": 5.0,
+          "seconds": 5.1,
+          "version": "2"
+        },
+        {
+          "service": "app-b",
+          "tag": "v2",
+          "started_s": 13.1,
+          "seconds": 5.1,
+          "version": "2"
+        },
+        {
+          "service": "worker",
+          "tag": "v2",
+          "started_s": 21.2,
+          "seconds": 2.6,
+          "version": "v2"
+        },
+        {
+          "service": "publisher",
+          "tag": "v2",
+          "started_s": 26.9,
+          "seconds": 1.2,
+          "version": "v2"
+        },
+        {
+          "service": "gateway-a",
+          "tag": "v2",
+          "started_s": 31.0,
+          "seconds": 9.2,
+          "version": "2"
+        },
+        {
+          "service": "gateway-b",
+          "tag": "v2",
+          "started_s": 43.2,
+          "seconds": 10.4,
+          "version": "2"
+        }
+      ]
+    },
+    {
+      "check": "прохід 2 (повторне розгортання N+1): перевірки поліса завершено, ефект на ключ не більше одного",
+      "ok": true,
+      "evidence": {
+        "total": 10,
+        "final": {
+          "succeeded": 10
+        },
+        "keys_with_more_than_one_effect": []
+      }
+    },
+    {
+      "check": "прохід 2 (повторне розгортання N+1): стрічка сповіщень без пропусків і повторів після заміни шлюзів",
+      "ok": true,
+      "evidence": {
+        "feeds": [
+          {
+            "user": "p-71afc8c55d96",
+            "head": 13,
+            "applied": 13,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 2,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-123ec8db1014",
+            "head": 13,
+            "applied": 13,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 1,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-eb72ff8deae6",
+            "head": 13,
+            "applied": 13,
+            "contiguous": true,
+            "duplicates_dropped": 0,
+            "gaps_filled": 0,
+            "reconnects": 1,
+            "instance_now": "gateway-a"
+          },
+          {
+            "user": "p-697774de3e59",
+            "head": 13,
+            "applied": 13,
+            "contiguous": true,
+            "duplicates_dropped": 1,
+            "gaps_filled": 0,
+            "reconnects": 2,
+            "instance_now": "gateway-a"
+          }
+        ],
+        "ws_closes": {
+          "1012": 6
+        }
+      }
+    },
+    {
+      "check": "інваріант 1 дня dd-main після навантаження",
+      "ok": true,
+      "evidence": 1351
+    }
+  ]
+}

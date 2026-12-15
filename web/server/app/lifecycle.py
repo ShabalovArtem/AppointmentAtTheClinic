@@ -1,17 +1,26 @@
-"""Readiness state of the process, shared by /ready and your shutdown code.
+"""Стан готовності процесу (О6.3): спільний для /ready і коду завершення (app/serve.py, worker).
 
-The flag only exists here. What happens on SIGTERM - stop accepting new work (503 with
-Retry-After), let started requests finish, close WebSocket connections - is item O6.3.
+Прапорець лише повідомляє «нової роботи сюди не слати». Саме припинення приймання робить serve.py
+(закриває слухача), шлюз (відхиляє нові рукостискання) й обробник (не бере нових повідомлень).
 """
 
-_draining = False
+import time
+
+_draining_since: float | None = None
 
 
-def start_draining() -> None:
-    """TODO (O6.3): call it when the process receives SIGTERM, before it stops serving."""
-    global _draining
-    _draining = True
+def start_draining() -> bool:
+    """Позначає початок завершення; False, якщо його вже розпочато (повторний сигнал)."""
+    global _draining_since
+    if _draining_since is not None:
+        return False
+    _draining_since = time.monotonic()
+    return True
 
 
 def is_draining() -> bool:
-    return _draining
+    return _draining_since is not None
+
+
+def draining_for() -> float:
+    return 0.0 if _draining_since is None else time.monotonic() - _draining_since

@@ -84,6 +84,8 @@ async def main(stop: asyncio.Event) -> None:
                 await asyncio.wait_for(stop.wait(), config.PUBLISH_IDLE_MS / 1000)
             except TimeoutError:
                 pass
+    # О6.3: цикл виходить лише між порціями — розпочата порція надіслана й позначена (або відкочена цілком)
+    log("publisher.drained")
     if producer is not None:
         await producer.stop()
     await db.close_pool()

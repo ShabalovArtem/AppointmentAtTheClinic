@@ -5,11 +5,13 @@
 #     ../migrations/900_clinic_seed.sql. Позначки «ЛР2/ЛР3/ЛР4» — робота, у якій маршрут з'явився.
 #   - ЛР5: квиток /v1/ws-tickets, канал /v1/ws (шлюзи), стрічка /v1/me/notifications і межа .../head;
 #     кадри каналу й події топіка notifications — у asyncapi.yaml.
+#   - ЛР6: типи прийому (visit_type, GET /v1/visit-types) за прапорцем visit-types; зміни лише додають поля й маршрути,
+#     тож клієнт 1.x працює з сервером 2.x (web/docs/client-v1.json). /health віддає версію коду, /ready — 503 під час завершення.
 #   - Користувач — токен входу (bearerAuth).
 openapi: 3.1.0
 info:
   title: Клініка — запис до лікаря (частина Web)
-  version: 1.0.0
+  version: 2.0.0
   license:
     name: MIT
     identifier: MIT
@@ -59,16 +61,70 @@ paths:
                     type: string
                   instance:
                     type: string
+                  version:
+                    type: string
+                    description: "ЛР6: версія коду (2 — з типами прийому); у версії 1 поля немає"
+              example:
+                status: ok
+                instance: app-a
+                version: "2"
   /ready:
     get:
       tags:
         - service
       operationId: getReady
       summary: Готовність приймати запити (база доступна, процес не завершується)
+      description: |
+        ЛР6, О6.3: після SIGTERM — одразу 503 `{"status": "draining"}`. Процес ще DRAIN_DELAY_S (2 с) обслуговує запити,
+        потім закриває слухача й дочікується розпочатих запитів (до SHUTDOWN_TIMEOUT_S, 20 с).
       security: []
       responses:
         "200":
           description: Готовий
+        "503":
+          description: База недоступна або процес завершує роботу
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - draining
+                      - database unavailable
+  /debug/sleep:
+    get:
+      tags:
+        - service
+      operationId: debugSleep
+      summary: "Лише FAULTS=on (досліди О6.3): довгий запит, що триває seconds"
+      security: []
+      parameters:
+        - name: seconds
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: 0
+            maximum: 30
+      responses:
+        "200":
+          description: Запит завершено; draining — чи почалося завершення процесу, поки він тривав
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slept_s:
+                    type: number
+                  instance:
+                    type: string
+                  draining:
+                    type: boolean
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -350,6 +406,8 @@ paths:
         В одній транзакції: спільне з кол-центром DPC правило `take_slots()` (день існує, не закритий,
         вистачає слотів; рядок дня заблоковано) і запис бронювання. 201 надсилається після фіксації.
         У пацієнта не більше одного активного запису до лікаря на день — інакше 409.
+        ЛР6: тривалість задає тип прийому (див. BookingCreate); відбиток ключа ідемпотентності не враховує
+        відсутніх visit_type/slots, тож повтор тим самим ключем на сервері іншої версії повертає той самий запис.
         Ключ ідемпотентності й збережена відповідь записуються в тій самій транзакції; відмови за
         правилом (404, 409) теж зберігаються й повторюються. Спосіб захисту інваріанта — INVARIANT_MODE
         (protected — блокування рядка, conditional — атомарний умовний UPDATE).
@@ -380,6 +438,11 @@ paths:
                 value:
                   doctor_day_id: no-such-day
                   slots: 1
+              examination:
+                summary: "ЛР6, прапорець visit-types увімкнено: огляд — 2 слоти"
+                value:
+                  doctor_day_id: dd-main
+                  visit_type: examination
       responses:
         "201":
           description: Створено (після фіксації транзакції)
@@ -766,6 +829,53 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /v1/visit-types:
+    get:
+      tags:
+        - catalog
+      operationId: listVisitTypes
+      summary: "ЛР6: типи прийому й стан прапорця visit-types"
+      description: |
+        Клієнт 2.x показує вибір типу лише за `enabled: true`; інакше (і на сервері 1.x, де маршруту немає — 404)
+        лишається вибір кількості слотів.
+      security: []
+      responses:
+        "200":
+          description: Довідник типів
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - enabled
+                  - default
+                  - items
+                properties:
+                  enabled:
+                    type: boolean
+                  default:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                        slots:
+                          type: integer
+                        slot_minutes:
+                          type: integer
+                        title:
+                          type: string
+              example:
+                enabled: true
+                default: consultation
+                items:
+                  - {code: consultation, slots: 1, slot_minutes: 15, title: Консультація}
+                  - {code: examination, slots: 2, slot_minutes: 15, title: Огляд}
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/ws-tickets:
     post:
       tags:
@@ -1123,6 +1233,14 @@ components:
           type: integer
           minimum: 1
           maximum: 2
+        visit_type:
+          type: string
+          enum:
+            - consultation
+            - examination
+          description: |
+            ЛР6: тип прийому; тривалість — slots (консультація 1, огляд 2). Поле з версії 2.0 сервера; для записів,
+            створених до неї, — за кількістю слотів.
         visit_reason:
           type:
             - string
@@ -1162,16 +1280,24 @@ components:
     BookingCreate:
       type: object
       additionalProperties: false
+      description: |
+        ЛР6. Прапорець visit-types вимкнено — як у версії 1: `slots` обов'язкове, `visit_type` — 422.
+        Увімкнено (GET /v1/visit-types → enabled: true): `visit_type` задає тривалість; без типу — консультація;
+        `slots` без типу (клієнт 1.x) — 1 консультація, 2 огляд; тип і slots не збігаються — 422 slots-mismatch;
+        невідомий тип — 422 unknown-visit-type.
       required:
         - doctor_day_id
-        - slots
       properties:
         doctor_day_id:
           type: string
+        visit_type:
+          type: string
+          description: "ЛР6: consultation | examination (довідник — GET /v1/visit-types)"
         slots:
           type: integer
           minimum: 1
           maximum: 2
+          description: Поле клієнта 1.x; чинне, з типом — лише як перевірка
         visit_reason:
           type: string
           maxLength: 500

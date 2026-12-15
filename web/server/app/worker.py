@@ -9,11 +9,19 @@
   5. позиція в Kafka фіксується лише після COMMIT (broker.consume).
 Не вдалося за N спроб або повідомлення пошкоджене — карантин domain-events.dlq з причиною (той самий
 ключ і ті самі байти, тож id події зберігається), операція повертається в pending, читання йде далі.
+
+ЛР6. Схеми coverage.requested (розширення schemaversion конверта): 1 — подія версії N (без visit_type) —
+адаптер виводить тип із кількості слотів, id події не змінюється; 2 — з visit_type; інша — карантин
+unknown-schema (не вгадувати зміст). Розбір схеми 1 не видаляти, доки події версії N можуть лежати в брокері
+(строк зберігання топіка) і в карантині (replay).
+Коректне завершення (О6.3): SIGTERM — нових повідомлень не брати; подія в обробці завершується й підтверджується
+протягом WORKER_DRAIN_S, інакше скасовується без підтвердження й прийде знову (ключ страхової той самий).
 """
 
 import asyncio
 import json
 import random
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -28,11 +36,13 @@ from . import config
 from . import coverage
 from . import db
 from . import insurer
+from . import visit_types
 from .faults import fault
 from .jsonlog import log
 
 TOPIC = "domain-events"
 DLQ = "domain-events.dlq"
+SCHEMAS = (1, 2)  # версії data coverage.requested, які цей обробник розуміє
 
 
 class Worker:
@@ -47,7 +57,10 @@ class Worker:
             return
         if event["type"] != "coverage.requested":
             return  # інші події домену цьому обробнику не потрібні
-        await self.coverage_requested(record, event)
+        if event.get("schemaversion", 1) not in SCHEMAS:
+            await self.quarantine(record, f"unknown-schema:{event.get('schemaversion')}", 0)
+            return
+        await self.coverage_requested(record, upgrade(event))
 
     async def coverage_requested(self, record: ConsumerRecord, event: dict[str, Any]) -> None:
         event_id, data = uuid.UUID(event["id"]), event["data"]
@@ -73,7 +86,7 @@ class Worker:
             outcome=outcome.kind if outcome else step.stop_reason, attempts=attempts)
 
     async def call_insurer(self, op_id: str, data: dict[str, Any]) -> tuple[insurer.Outcome, int]:
-        payload = {k: data[k] for k in ("booking_id", "patient_id", "doctor_day_id", "slots")}
+        payload = {k: data[k] for k in ("booking_id", "patient_id", "doctor_day_id", "slots", "visit_type")}
         outcome = insurer.Outcome("unavailable")
         for attempt in range(1, config.WORKER_ATTEMPTS + 1):
             outcome = await insurer.reserve_coverage(self.http, op_id, payload)
@@ -102,6 +115,15 @@ class Worker:
         log("event.quarantined", reason=reason, attempts=attempts, source=headers["dlq-source"])
 
 
+def upgrade(event: dict[str, Any]) -> dict[str, Any]:
+    """Адаптер схеми 1 (версія N) до внутрішньої моделі: той самий конверт і id, тип — за кількістю слотів,
+    як у запасному правилі сервера. Відсутнього змісту не вигадує: slots в обох схемах обов'язкове."""
+    if event.get("schemaversion", 1) == 1:
+        data = {**event["data"], "visit_type": visit_types.legacy_type(int(event["data"]["slots"]))}
+        return {**event, "data": data}
+    return event
+
+
 def _parse(raw: bytes | None) -> dict[str, Any] | None:
     """Конверт CloudEvents; None — повідомлення неможливо обробити (отруйне)."""
     try:
@@ -109,10 +131,13 @@ def _parse(raw: bytes | None) -> dict[str, Any] | None:
         uuid.UUID(event["id"])
         if not isinstance(event["type"], str) or not isinstance(event.get("data", {}), dict):
             return None
-        if event["type"] == "coverage.requested":
+        schema = event.get("schemaversion", 1)
+        if event["type"] == "coverage.requested" and schema in SCHEMAS:  # невідому схему не розбирати: карантин
             data = event["data"]
             for field in ("operation_id", "booking_id", "patient_id", "doctor_day_id", "slots"):
                 data[field]  # noqa: B018 - наявність полів
+            if schema == 2:
+                data["visit_type"]  # noqa: B018
         return event
     except (ValueError, KeyError, TypeError):
         return None
@@ -120,22 +145,28 @@ def _parse(raw: bytes | None) -> dict[str, Any] | None:
 
 async def main(stop: asyncio.Event) -> None:
     await db.open_pool(size=2)
-    reader = asyncio.create_task(_read_forever())
+    reader = asyncio.create_task(_read_forever(stop))
     await stop.wait()
-    reader.cancel()
+    started = time.monotonic()
+    log("worker.draining", limit_s=config.WORKER_DRAIN_S)
+    done, _ = await asyncio.wait({reader}, timeout=config.WORKER_DRAIN_S)
+    if not done:  # подія в обробці не встигла: без підтвердження, прийде знову
+        log("worker.drain_timeout", limit_s=config.WORKER_DRAIN_S)
+        reader.cancel()
     await asyncio.gather(reader, return_exceptions=True)
+    log("worker.drained", seconds=round(time.monotonic() - started, 2), timed_out=not done)
     await db.close_pool()
 
 
-async def _read_forever() -> None:
+async def _read_forever(stop: asyncio.Event) -> None:
     """Збій бази чи брокера не є проблемою повідомлення: процес перепідключається й читає з останньої
     зафіксованої позиції, тож незавершена подія прийде знову."""
-    while True:
+    while not stop.is_set():
         try:
             producer = await broker.start_producer()
             try:
                 async with httpx.AsyncClient() as http:
-                    await broker.consume(TOPIC, config.GROUP_ID, Worker(producer, http).handle)
+                    await broker.consume(TOPIC, config.GROUP_ID, Worker(producer, http).handle, stop)
             finally:
                 await producer.stop()
         except asyncio.CancelledError:

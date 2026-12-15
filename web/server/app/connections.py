@@ -26,6 +26,7 @@ from . import config
 from .jsonlog import log
 
 POLICY = 1008
+SERVICE_RESTART = 1012  # О6.3: шлюз завершує роботу - не помилка, клієнт перепідключається до іншого
 TRY_AGAIN_LATER = 1013
 NO_PONG = 4000
 
@@ -142,6 +143,9 @@ class Registry:
         for conn in conns:
             conn.stop(POLICY, "session-ended")
         return len(conns)
+
+    def all(self) -> list[Connection]:
+        return [c for conns in self._by_user.values() for c in conns]
 
     def count(self) -> int:
         return sum(len(c) for c in self._by_user.values())
