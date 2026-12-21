@@ -65,38 +65,42 @@ def split(total_units: int, workers: int) -> list[tuple[int, int]]:
 # --------------------------------------------------------------- суми порцій
 
 
-def portion_sum(method: str, f, a: float, h: float, i: int, j: int, kahan: bool) -> float:
-    """Сума одиниць [i, j) (без множника h), послідовно або з компенсацією Кехена."""
-    s = 0.0
-    c = 0.0
-    if method == "midpoint":
-        if kahan:
-            for k in range(i, j):
-                y = f(a + (k + 0.5) * h) - c
-                t = s + y
-                c = (t - s) - y
-                s = t
-        else:
-            for k in range(i, j):
-                s += f(a + (k + 0.5) * h)
-        return s
-    if method == "trapezoid":
-        prev = f(a + i * h)
-        if kahan:
-            for k in range(i, j):
-                cur = f(a + (k + 1) * h)
-                y = 0.5 * (prev + cur) - c
-                t = s + y
-                c = (t - s) - y
-                s = t
-                prev = cur
-        else:
-            for k in range(i, j):
-                cur = f(a + (k + 1) * h)
-                s += 0.5 * (prev + cur)
-                prev = cur
-        return s
-    # simpson: одиниця j — точки 2j, 2j+1, 2j+2; спільні кінці пар рахуються в кожній парі
+def _midpoint(f, a: float, h: float, i: int, j: int, kahan: bool) -> float:
+    s = c = 0.0
+    if kahan:
+        for k in range(i, j):
+            y = f(a + (k + 0.5) * h) - c
+            t = s + y
+            c = (t - s) - y
+            s = t
+    else:
+        for k in range(i, j):
+            s += f(a + (k + 0.5) * h)
+    return s
+
+
+def _trapezoid(f, a: float, h: float, i: int, j: int, kahan: bool) -> float:
+    s = c = 0.0
+    prev = f(a + i * h)
+    if kahan:
+        for k in range(i, j):
+            cur = f(a + (k + 1) * h)
+            y = 0.5 * (prev + cur) - c
+            t = s + y
+            c = (t - s) - y
+            s = t
+            prev = cur
+    else:
+        for k in range(i, j):
+            cur = f(a + (k + 1) * h)
+            s += 0.5 * (prev + cur)
+            prev = cur
+    return s
+
+
+def _simpson(f, a: float, h: float, i: int, j: int, kahan: bool) -> float:
+    """Одиниця j — точки 2j, 2j+1, 2j+2; спільні кінці пар рахуються в кожній парі."""
+    s = c = 0.0
     prev = f(a + 2 * i * h)
     if kahan:
         for k in range(i, j):
@@ -114,6 +118,15 @@ def portion_sum(method: str, f, a: float, h: float, i: int, j: int, kahan: bool)
             s += (prev + 4.0 * mid + cur) / 3.0
             prev = cur
     return s
+
+
+_PORTION = {"midpoint": _midpoint, "trapezoid": _trapezoid, "simpson": _simpson}
+
+
+def portion_sum(method: str, f, a: float, h: float, i: int, j: int, kahan: bool) -> float:
+    """Сума одиниць [i, j) (без множника h), послідовно або з компенсацією Кехена.
+    Цикли розгорнуто за методом і режимом: виклик на порцію, а не на доданок, тримає швидкодію О2.3."""
+    return _PORTION[method](f, a, h, i, j, kahan)
 
 
 def pairwise(values: list[float]) -> float:
@@ -137,6 +150,21 @@ def kahan_sum(values: list[float]) -> float:
 # --------------------------------------------------------------- частина (процес-виконавець)
 
 
+def _pin_to_core(k: int) -> None:
+    """О2.3, гіпотеза: частина k — на логічний процесор 2k, тобто кожна на окремому фізичному ядрі
+    (у VM Docker логічні процесори 2i і 2i+1 — два потоки одного ядра)."""
+    cpus = sorted(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, {cpus[(2 * k) % len(cpus)]})
+
+
+def _add_shared(shared, ps: float, locked: bool) -> None:
+    if locked:
+        with shared.get_lock():
+            shared.value += ps
+    else:  # none: «прочитати, додати, записати» без синхронізації — оновлення губляться навмисно
+        shared.value += ps
+
+
 def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel) -> None:
     """Тіло процесу: рахує одиниці [lo, hi) порціями й повідомляє результат у черзу `out`.
 
@@ -146,10 +174,7 @@ def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel
                    `shared.value += x` — це «прочитати, додати, записати», тож оновлення губляться.
     """
     if params.get("affinity") == "spread":
-        # О2.3, гіпотеза: частина k — на логічний процесор 2k, тобто кожна на окремому фізичному ядрі
-        # (у VM Docker логічні процесори 2i і 2i+1 — два потоки одного ядра)
-        cpus = sorted(os.sched_getaffinity(0))
-        os.sched_setaffinity(0, {cpus[(2 * k) % len(cpus)]})
+        _pin_to_core(k)
     t_ready = time.perf_counter()
     f = make_f(params["function"], params["amp"], params["T"])
     method, a, h = params["method"], params["a"], params["h"]
@@ -170,12 +195,8 @@ def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel
                 local += ps
             else:
                 sums.append(ps)
-        elif mode == "lock":
-            with shared.get_lock():
-                shared.value += ps
-            contributed += ps
-        else:  # none
-            shared.value += ps
+        else:
+            _add_shared(shared, ps, locked=mode == "lock")
             contributed += ps
         i = j
         if cancel.is_set():  # сигнал скасування перевіряється між порціями

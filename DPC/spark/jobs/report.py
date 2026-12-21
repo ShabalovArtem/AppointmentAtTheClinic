@@ -156,7 +156,7 @@ def publish(out: Path, run: str) -> None:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def main() -> None:
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", required=True, help="каталог набору з visits/, doctors/, manifest.json")
     parser.add_argument("--out", required=True, help="корінь звіту: runs/<run>/ і вказівник CURRENT")
@@ -166,8 +166,34 @@ def main() -> None:
     parser.add_argument("--salt-buckets", type=int, default=8)
     parser.add_argument("--partitions", type=int, default=64)
     parser.add_argument("--split-size", default="8m")
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def _write_json(path: Path, value: dict) -> None:
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _initial_plan(spark: SparkSession, report: DataFrame) -> str:
+    return report._jdf.queryExecution().explainString(  # noqa: SLF001 - формат «formatted» без друку в stdout
+        spark._jvm.org.apache.spark.sql.execution.ExplainMode.fromString("formatted")  # noqa: SLF001
+    )
+
+
+def _meta(args: argparse.Namespace, spark: SparkSession, manifest: dict, seconds: float) -> dict:
+    return {
+        "run": args.run,
+        "app_id": spark.sparkContext.applicationId,
+        "dataset": manifest["name"],
+        "dataset_id": manifest["id"],
+        "params": {"join": args.join, "skew": args.skew, "salt_buckets": args.salt_buckets,
+                   "partitions": args.partitions, "split_size": args.split_size},
+        "seconds": seconds,
+        "generated_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+    }
+
+
+def main() -> None:
+    args = parse_args()
     dataset, out = Path(args.dataset), Path(args.out)
     manifest = json.loads((dataset / "manifest.json").read_text(encoding="utf-8"))
     run_dir = out / "runs" / args.run
@@ -178,12 +204,7 @@ def main() -> None:
         spark.read.parquet(str(dataset / "visits")), spark.read.parquet(str(dataset / "doctors")),
         args.join, args.skew, args.salt_buckets,
     )
-    (run_dir / "plan-initial.txt").write_text(
-        report._jdf.queryExecution().explainString(  # noqa: SLF001 - формат «formatted» без друку в stdout
-            spark._jvm.org.apache.spark.sql.execution.ExplainMode.fromString("formatted")  # noqa: SLF001
-        ),
-        encoding="utf-8",
-    )
+    (run_dir / "plan-initial.txt").write_text(_initial_plan(spark, report), encoding="utf-8")
 
     started = time.monotonic()
     report.write.mode("error").json(str(run_dir / "rows"))  # пишуть виконавці; координатор нічого не збирає
@@ -191,18 +212,8 @@ def main() -> None:
 
     metrics = collect_metrics(spark)
     (run_dir / "plan-final.txt").write_text(metrics.pop("final_plan"), encoding="utf-8")
-    (run_dir / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
-    meta = {
-        "run": args.run,
-        "app_id": spark.sparkContext.applicationId,
-        "dataset": manifest["name"],
-        "dataset_id": manifest["id"],
-        "params": {"join": args.join, "skew": args.skew, "salt_buckets": args.salt_buckets,
-                   "partitions": args.partitions, "split_size": args.split_size},
-        "seconds": seconds,
-        "generated_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-    }
-    (run_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_json(run_dir / "metrics.json", metrics)
+    _write_json(run_dir / "meta.json", _meta(args, spark, manifest, seconds))
     spark.stop()
 
     publish(out, args.run)

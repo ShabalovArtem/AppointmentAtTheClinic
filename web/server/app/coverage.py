@@ -69,55 +69,77 @@ def _hold_problem(status: str, hold_over: bool) -> str | None:
 async def finish(event_id: uuid.UUID, data: dict[str, Any], outcome: Outcome | None, attempts: int) -> str:
     """Кінцевий стан. outcome None — страхову не викликали (запис уже не утримується).
     Повертає підсумок для журналу: succeeded | failed | duplicate."""
-    op_id, booking_id = data["operation_id"], data["booking_id"]
+    op_id = data["operation_id"]
     async with db.connection() as conn, conn.transaction():
-        fresh = await (
-            await conn.execute(
-                """INSERT INTO processed_event (consumer, event_id) VALUES (%s, %s)
-                   ON CONFLICT DO NOTHING RETURNING event_id""",
-                (CONSUMER, event_id),
-            )
-        ).fetchone()
-        if fresh is None:
+        booking = await _claim(conn, event_id, data)
+        if booking is None:
             return "duplicate"
-        await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s FOR NO KEY UPDATE", (data["doctor_day_id"],))
-        booking = await (
-            await conn.execute(
-                """SELECT id, patient_id, doctor_day_id, slots, status, expires_at <= now() AS hold_over
-                   FROM booking WHERE id = %s FOR NO KEY UPDATE""",
-                (booking_id,),
-            )
-        ).fetchone()
-        op = await (
-            await conn.execute("SELECT status FROM operation WHERE id = %s FOR UPDATE", (op_id,))
-        ).fetchone()
-        if booking is None or op is None or op["status"] in ("succeeded", "failed"):
-            return "duplicate"
-
         problem = _hold_problem(booking["status"], booking["hold_over"])
         if outcome is not None and outcome.kind == "accepted" and problem is None:
-            await conn.execute(
-                """UPDATE booking SET status = 'confirmed', coverage_id = %s, version = version + 1
-                   WHERE id = %s""",
-                (outcome.effect_id, booking_id),
-            )
-            result = {"booking_id": booking_id, "booking_status": "confirmed", "coverage_id": outcome.effect_id}
+            result = await _confirm(conn, booking, outcome)
             return await _close(conn, op_id, booking, "succeeded", result, attempts, "coverage.approved")
-
         if outcome is not None and outcome.kind == "rejected":
-            result = {"booking_id": booking_id, "reason": "policy-rejected", "detail": outcome.reason}
-            if problem is None:  # компенсація: утримання знімається дозволеним переходом, слоти повертаються
-                await _release(conn, booking, "cancelled")
-                result["booking_status"] = "cancelled"
-        else:  # страхова погодила або її не викликали, але запис уже не утримується
-            result = {"booking_id": booking_id, "reason": problem,
-                      "detail": "the hold ended before the coverage was confirmed"}
-            if outcome is not None:
-                result["coverage_id"] = outcome.effect_id  # межа гарантії: резервування у страховій лишилось
-            if problem == "hold-expired":
-                await _release(conn, booking, "expired")
-            result["booking_status"] = "expired" if problem == "hold-expired" else booking["status"]
+            result = await _reject(conn, booking, outcome, problem)
+        else:
+            result = await _hold_ended(conn, booking, outcome, problem)
         return await _close(conn, op_id, booking, "failed", result, attempts, "coverage.rejected")
+
+
+async def _claim(conn: AsyncConnection, event_id: uuid.UUID, data: dict[str, Any]) -> dict[str, Any] | None:
+    """Позначка обробки й блокування день -> запис -> операція. None — подію вже оброблено."""
+    fresh = await (
+        await conn.execute(
+            """INSERT INTO processed_event (consumer, event_id) VALUES (%s, %s)
+               ON CONFLICT DO NOTHING RETURNING event_id""",
+            (CONSUMER, event_id),
+        )
+    ).fetchone()
+    if fresh is None:
+        return None
+    await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s FOR NO KEY UPDATE", (data["doctor_day_id"],))
+    booking = await (
+        await conn.execute(
+            """SELECT id, patient_id, doctor_day_id, slots, status, expires_at <= now() AS hold_over
+               FROM booking WHERE id = %s FOR NO KEY UPDATE""",
+            (data["booking_id"],),
+        )
+    ).fetchone()
+    op = await (
+        await conn.execute("SELECT status FROM operation WHERE id = %s FOR UPDATE", (data["operation_id"],))
+    ).fetchone()
+    if booking is None or op is None or op["status"] in ("succeeded", "failed"):
+        return None
+    return booking
+
+
+async def _confirm(conn: AsyncConnection, booking: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
+    await conn.execute(
+        "UPDATE booking SET status = 'confirmed', coverage_id = %s, version = version + 1 WHERE id = %s",
+        (outcome.effect_id, booking["id"]),
+    )
+    return {"booking_id": booking["id"], "booking_status": "confirmed", "coverage_id": outcome.effect_id}
+
+
+async def _reject(conn: AsyncConnection, booking: dict[str, Any], outcome: Outcome,
+                  problem: str | None) -> dict[str, Any]:
+    result = {"booking_id": booking["id"], "reason": "policy-rejected", "detail": outcome.reason}
+    if problem is None:  # компенсація: утримання знімається дозволеним переходом, слоти повертаються
+        await _release(conn, booking, "cancelled")
+        result["booking_status"] = "cancelled"
+    return result
+
+
+async def _hold_ended(conn: AsyncConnection, booking: dict[str, Any], outcome: Outcome | None,
+                      problem: str | None) -> dict[str, Any]:
+    """Страхова погодила або її не викликали, але запис уже не утримується."""
+    result = {"booking_id": booking["id"], "reason": problem,
+              "detail": "the hold ended before the coverage was confirmed"}
+    if outcome is not None:
+        result["coverage_id"] = outcome.effect_id  # межа гарантії: резервування у страховій лишилось
+    if problem == "hold-expired":
+        await _release(conn, booking, "expired")
+    result["booking_status"] = "expired" if problem == "hold-expired" else booking["status"]
+    return result
 
 
 async def _release(conn: AsyncConnection, booking: dict[str, Any], status: str) -> None:

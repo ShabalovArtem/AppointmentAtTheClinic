@@ -135,37 +135,13 @@ async def work(doctor_day_id: DayIds = [],  # noqa: B006 - FastAPI копіює 
 async def assign(body: Assignment) -> dict[str, Any]:
     async with db.connection() as conn, conn.transaction():
         result, current = await check_generation(conn, body.role, body.generation, fenced=True)
-        slot = await (await conn.execute(
-            """SELECT s.id, s.doctor_day_id, s.offered_to, d.unprotected_test FROM freed_slot s
-               JOIN doctor_day d ON d.id = s.doctor_day_id WHERE s.id = %s FOR UPDATE OF s""",
-            (body.slot_id,))).fetchone()
-        entry = await (await conn.execute(
-            "SELECT id, doctor_day_id FROM waitlist_entry WHERE id = %s FOR UPDATE", (body.waitlist_id,))).fetchone()
-        if slot is None or entry is None:
-            raise Problem(404, "not-found", "Freed slot or waitlist entry not found")
-        if slot["doctor_day_id"] != entry["doctor_day_id"]:
-            raise Problem(422, "wrong-doctor-day", "The slot and the waitlist entry belong to different doctor days")
-
+        slot = await _lock_targets(conn, body)
         # Режим без захисту - лише для тестових днів: інакше FENCING=off відкрив би й звичайні дані.
         fenced = config.FENCING or not slot["unprotected_test"]
         if not fenced:
             result = None
         if result is None:
-            prior = await (await conn.execute(
-                """SELECT slot_id, waitlist_id FROM coord_history
-                   WHERE role = %s AND generation = %s AND operation_id = %s AND kind = 'assign' AND result = 'OK'""",
-                (body.role, body.generation, body.operation_id))).fetchone()
-            if prior:
-                same = (prior["slot_id"], prior["waitlist_id"]) == (body.slot_id, body.waitlist_id)
-                result = "REPLAY" if same else "CONFLICT"
-        if result is None:
-            await conn.execute(
-                """UPDATE freed_slot SET offered_to = %s, offered_generation = %s, offered_at = now()
-                   WHERE id = %s""", (body.waitlist_id, body.generation, body.slot_id))
-            await conn.execute(
-                "UPDATE waitlist_entry SET state = 'offered', offered_at = coalesce(offered_at, now()) WHERE id = %s",
-                (body.waitlist_id,))
-            result = "OK"
+            result = await _decide(conn, body)
         seq = await record(conn, role=body.role, kind="assign", owner=body.owner, generation=body.generation,
                            current_generation=current, operation_id=body.operation_id, slot_id=body.slot_id,
                            waitlist_id=body.waitlist_id, result=result, fenced=fenced)
@@ -179,3 +155,36 @@ async def assign(body: Assignment) -> dict[str, Any]:
     return {"result": result, "role": body.role, "generation": body.generation, "current_generation": current,
             "operation_id": body.operation_id, "slot_id": body.slot_id, "waitlist_id": body.waitlist_id,
             "history_seq": seq}
+
+
+async def _lock_targets(conn: psycopg.AsyncConnection, body: Assignment) -> dict[str, Any]:
+    """Слот і запис черги FOR UPDATE (після рядка ролі - порядок блокувань однаковий). Повертає слот."""
+    slot = await (await conn.execute(
+        """SELECT s.id, s.doctor_day_id, s.offered_to, d.unprotected_test FROM freed_slot s
+           JOIN doctor_day d ON d.id = s.doctor_day_id WHERE s.id = %s FOR UPDATE OF s""",
+        (body.slot_id,))).fetchone()
+    entry = await (await conn.execute(
+        "SELECT id, doctor_day_id FROM waitlist_entry WHERE id = %s FOR UPDATE", (body.waitlist_id,))).fetchone()
+    if slot is None or entry is None:
+        raise Problem(404, "not-found", "Freed slot or waitlist entry not found")
+    if slot["doctor_day_id"] != entry["doctor_day_id"]:
+        raise Problem(422, "wrong-doctor-day", "The slot and the waitlist entry belong to different doctor days")
+    return slot
+
+
+async def _decide(conn: psycopg.AsyncConnection, body: Assignment) -> str:
+    """Покоління вже перевірено: дедуплікація (покоління, operation_id), потім предметна зміна."""
+    prior = await (await conn.execute(
+        """SELECT slot_id, waitlist_id FROM coord_history
+           WHERE role = %s AND generation = %s AND operation_id = %s AND kind = 'assign' AND result = 'OK'""",
+        (body.role, body.generation, body.operation_id))).fetchone()
+    if prior:
+        same = (prior["slot_id"], prior["waitlist_id"]) == (body.slot_id, body.waitlist_id)
+        return "REPLAY" if same else "CONFLICT"
+    await conn.execute(
+        """UPDATE freed_slot SET offered_to = %s, offered_generation = %s, offered_at = now()
+           WHERE id = %s""", (body.waitlist_id, body.generation, body.slot_id))
+    await conn.execute(
+        "UPDATE waitlist_entry SET state = 'offered', offered_at = coalesce(offered_at, now()) WHERE id = %s",
+        (body.waitlist_id,))
+    return "OK"

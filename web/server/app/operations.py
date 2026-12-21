@@ -88,7 +88,6 @@ async def start_coverage_check(
 async def _start(conn: psycopg.AsyncConnection, booking_id: str,
                  user_id: str) -> tuple[int, dict[str, Any], dict[str, str]]:
     """Перевірки й створення операції. Відмови за станом запису (409) теж зберігаються в ключі."""
-    instance = f"/v1/bookings/{booking_id}/coverage-checks"
     # блокування запису впорядковує перевірку «живої операції немає» з іншими запитами й зі зміною стану
     booking = await (
         await conn.execute(
@@ -100,31 +99,43 @@ async def _start(conn: psycopg.AsyncConnection, booking_id: str,
     ).fetchone()
     if booking is None:
         raise Problem(404, "not-found", "Booking not found")
+    refusal = await _refusal_for(conn, booking, f"/v1/bookings/{booking_id}/coverage-checks")
+    if refusal is not None:
+        return 409, refusal, {}
+    return await _create(conn, booking, user_id)
+
+
+async def _refusal_for(conn: psycopg.AsyncConnection, booking: dict[str, Any], instance: str) -> dict[str, Any] | None:
     if booking["status"] != "held":
-        return 409, _refusal(409, "booking-not-held", "Coverage can be checked only for a held booking",
-                             f"status={booking['status']}", instance), {}
+        return _refusal(409, "booking-not-held", "Coverage can be checked only for a held booking",
+                        f"status={booking['status']}", instance)
     if booking["hold_over"]:
-        return 409, _refusal(409, "hold-expired", "Hold has expired",
-                             f"expires_at={booking['expires_at'].isoformat()}", instance), {}
+        return _refusal(409, "hold-expired", "Hold has expired",
+                        f"expires_at={booking['expires_at'].isoformat()}", instance)
     live = await (
-        await conn.execute("SELECT id FROM operation WHERE booking_id = %s AND status <> 'failed'", (booking_id,))
+        await conn.execute("SELECT id FROM operation WHERE booking_id = %s AND status <> 'failed'", (booking["id"],))
     ).fetchone()
     if live is not None:
-        return 409, _refusal(409, "coverage-check-exists", "Coverage check for this booking already exists",
-                             f"operation {live['id']}", instance, operation_id=live["id"],
-                             operation_url=f"/v1/operations/{live['id']}"), {}
+        return _refusal(409, "coverage-check-exists", "Coverage check for this booking already exists",
+                        f"operation {live['id']}", instance, operation_id=live["id"],
+                        operation_url=f"/v1/operations/{live['id']}")
+    return None
 
+
+async def _create(conn: psycopg.AsyncConnection, booking: dict[str, Any],
+                  user_id: str) -> tuple[int, dict[str, Any], dict[str, str]]:
+    """Операція й подія coverage.requested в одній транзакції (outbox)."""
     op_id = f"op-{uuid.uuid4().hex[:20]}"
     row = await (
         await conn.execute(
             """INSERT INTO operation (id, user_id, kind, booking_id, status)
                VALUES (%s, %s, 'coverage-check', %s, 'pending') RETURNING *""",
-            (op_id, user_id, booking_id),
+            (op_id, user_id, booking["id"]),
         )
     ).fetchone()
     # ЛР6: схема 2 додає visit_type; slots лишається, тож обробник N розбирає подію як раніше
     await outbox.add(conn, outbox.DOMAIN_EVENTS, "coverage.requested", subject=op_id, version=row["version"], schema=2,
-                     data={"operation_id": op_id, "booking_id": booking_id, "patient_id": user_id,
+                     data={"operation_id": op_id, "booking_id": booking["id"], "patient_id": user_id,
                            "doctor_day_id": booking["doctor_day_id"], "slots": booking["slots"],
                            "visit_type": booking["visit_type"]})
     headers = {"Location": f"/v1/operations/{op_id}", "Retry-After": str(config.OPERATION_RETRY_AFTER_S)}

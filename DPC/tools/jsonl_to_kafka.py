@@ -13,8 +13,8 @@ the same key goes to the same partition. Success means the broker acknowledged e
 
 Run from the project root (uv installs the dependency):
 
-    uv run tools/jsonl_to_kafka.py events.jsonl gate-events --key gate_id --pace-ms 5
-    uv run tools/jsonl_to_kafka.py events.jsonl gate-events --key gate_id --bootstrap localhost:9095
+    uv run tools/jsonl_to_kafka.py arrivals.jsonl arrivals --key doctor_id --pace-ms 5
+    uv run tools/jsonl_to_kafka.py arrivals.jsonl arrivals --key doctor_id --bootstrap localhost:9095
 
 From the host, Kafka must advertise an external listener (port 9095 in the compose
 template); otherwise run the tool inside the Compose network. Exit code 1 if any event was

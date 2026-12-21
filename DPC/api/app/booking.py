@@ -206,17 +206,33 @@ async def create_booking_request(body: BookingCreate, response: Response) -> dic
         # з'єднань і event loop, і /health відповідав би повільно (О1.2). Місце займає лише put_nowait нижче.
         _reject_overload()
 
-    async with db.connection() as conn:
-        found = await (await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s", (body.doctor_day_id,))).fetchone()
-    if found is None:
-        raise Problem(404, "doctor-day-not-found", "Doctor day not found", f"doctor_day_id={body.doctor_day_id}")
-
+    await _ensure_day(body.doctor_day_id)
     job = Job(body.request_id, body.doctor_day_id, body.patient_id, body.slots)
     try:
         queue.put_nowait(job)  # місце в черзі займається тут, атомарно відносно інших корутин
     except asyncio.QueueFull:
         _reject_overload()
 
+    await _persist(job, body)
+    _remember(body.request_id, Timing(received=received))
+    stats.accepted += 1
+    job.persisted.set()
+    log("booking.accepted", request_id=body.request_id, doctor_day_id=body.doctor_day_id, queue_length=queue.qsize())
+
+    location = f"/v1/booking-requests/{body.request_id}"
+    response.headers["Location"] = location
+    return {"id": body.request_id, "state": "queued", "location": location}
+
+
+async def _ensure_day(doctor_day_id: str) -> None:
+    async with db.connection() as conn:
+        found = await (await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s", (doctor_day_id,))).fetchone()
+    if found is None:
+        raise Problem(404, "doctor-day-not-found", "Doctor day not found", f"doctor_day_id={doctor_day_id}")
+
+
+async def _persist(job: Job, body: BookingCreate) -> None:
+    """Рядок запиту в базі. Задача вже в черзі: при відмові її позначено скинутою, щоб обробник її пропустив."""
     try:
         async with db.connection() as conn:
             inserted = await (
@@ -234,15 +250,6 @@ async def create_booking_request(body: BookingCreate, response: Response) -> dic
         job.dropped = True
         job.persisted.set()
         raise Problem(409, "duplicate-request", "Request id already used", f"request_id={body.request_id}")
-
-    _remember(body.request_id, Timing(received=received))
-    stats.accepted += 1
-    job.persisted.set()
-    log("booking.accepted", request_id=body.request_id, doctor_day_id=body.doctor_day_id, queue_length=queue.qsize())
-
-    location = f"/v1/booking-requests/{body.request_id}"
-    response.headers["Location"] = location
-    return {"id": body.request_id, "state": "queued", "location": location}
 
 
 @router.get("/booking-requests/{request_id}")

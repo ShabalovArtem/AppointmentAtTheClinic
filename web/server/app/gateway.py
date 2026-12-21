@@ -24,6 +24,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from aiokafka import AIOKafkaConsumer, ConsumerRebalanceListener
 from aiokafka.structs import ConsumerRecord, TopicPartition
@@ -141,24 +142,24 @@ async def connections() -> dict[str, object]:
     return {"instance": config.INSTANCE, "connections": registry.count(), "reader_ready": reader_ready.is_set()}
 
 
-@app.websocket("/v1/ws")
-async def channel(socket: WebSocket) -> None:
+async def _admit(socket: WebSocket) -> dict[str, Any] | None:
+    """Перевірки до реєстрації з'єднання. None — з'єднання вже відхилено або закрито."""
     if lifecycle.is_draining():  # до перевірки квитка: квиток лишається чинним для іншого шлюзу
         log("ws.rejected", reason="draining")
         await socket.send_denial_response(
             JSONResponse({"status": "draining"}, status_code=503, headers={"Retry-After": "1"}))
-        return
+        return None
     origin = socket.headers.get("origin")
     if origin != config.CLIENT_ORIGIN:  # CSWSH: WebSocket не підпорядковується CORS
         log("ws.rejected", reason="origin", origin=origin)
         await socket.close(code=POLICY)  # до accept() — відповідь 403 на рукостисканні
-        return
+        return None
     async with db.connection() as conn:
         holder = await tickets.redeem(conn, socket.query_params.get("ticket", ""))
     if holder is None:
         log("ws.rejected", reason="ticket")
         await socket.close(code=POLICY)
-        return
+        return None
 
     await socket.accept()
     with contextlib.suppress(TimeoutError):
@@ -166,8 +167,15 @@ async def channel(socket: WebSocket) -> None:
     if not reader_ready.is_set():  # без читача брокера сповіщення не дійдуть — краще чесно відмовити
         log("ws.rejected", reason="reader-not-ready", user_id=holder["user_id"])
         await socket.close(code=TRY_AGAIN_LATER, reason="reader-not-ready")
-        return
+        return None
+    return holder
 
+
+@app.websocket("/v1/ws")
+async def channel(socket: WebSocket) -> None:
+    holder = await _admit(socket)
+    if holder is None:
+        return
     left = (holder["session_expires_at"].timestamp() - time.time())
     conn = Connection(socket, holder["user_id"], holder["session"], max(0.0, left))
     registry.add(conn)

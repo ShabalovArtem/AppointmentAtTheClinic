@@ -6,11 +6,10 @@
 # ///
 """History generator for lab 4: a fact table and a reference table in Parquet from a JSON spec.
 
-Run from the project root (uv installs pyarrow):
+Run from the repository root (uv installs pyarrow); dataset.py does this for lab 4:
 
-    uv run tools/generator/generate_history.py tools/generator/spec.example.json --out data \\
-        --extend tools/generator/columns.example.py
-    uv run tools/generator/generate_history.py my-spec.json --out data --rows 20000000 --jobs 8
+    uv run DPC/tools/generator/generate_history.py DPC/tools/generator/clinic.spec.json --out data \\
+        --extend DPC/tools/generator/clinic_columns.py --rows 20000000 --jobs 8
 
 Column kinds are listed in columns.py and in the README of the course kit.
 """

@@ -122,28 +122,34 @@ def _run(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, A
         p.join()
     t_joined = time.perf_counter()
 
-    cancelled = any(r["cancelled"] for r in parts)
-    lost = None
+    s, lost = _merge(req, parts, shared.value, h)
+    timing = _timing(parts, t0, t_started, time.perf_counter())
+    return {"value": s * h, "cancelled": any(r["cancelled"] for r in parts), "workers": workers,
+            "lost_update": lost, "timing": timing, "joined_s": round(t_joined - t0, 6)}
+
+
+def _merge(req: ComputeRequest, parts: list[dict[str, Any]], shared: float,
+           h: float) -> tuple[float, dict[str, float] | None]:
+    """Сума без множника h і, для спільної суми, облік втрачених оновлень (О2.4)."""
     if req.mode == "local":
         if req.order == "naive":
             s = 0.0
-            for r in parts:
+            for r in parts:  # послідовне додавання — саме його похибку порівнює Д2.4
                 s += r["local"]
-        else:
-            all_sums = [x for r in parts for x in r["sums"]]
-            s = integrate.kahan_sum(all_sums) if req.order == "kahan" else integrate.pairwise(all_sums)
-    else:
-        s = shared.value
-        expected = 0.0
-        for r in parts:
-            expected += r["contributed"]
-        lost = {"expected": expected * h, "shared": s * h, "lost_value": (expected - s) * h,
-                "lost_share": (expected - s) / expected if expected else 0.0}
-    value = s * h
-    t_end = time.perf_counter()
+            return s, None
+        all_sums = [x for r in parts for x in r["sums"]]
+        return (integrate.kahan_sum(all_sums) if req.order == "kahan" else integrate.pairwise(all_sums)), None
+    expected = 0.0
+    for r in parts:
+        expected += r["contributed"]
+    return shared, {"expected": expected * h, "shared": shared * h, "lost_value": (expected - shared) * h,
+                    "lost_share": (expected - shared) / expected if expected else 0.0}
+
+
+def _timing(parts: list[dict[str, Any]], t0: float, t_started: float, t_end: float) -> dict[str, Any]:
     last_ready = max(r["t_ready"] for r in parts)
     last_done = max(r["t_done"] for r in parts)
-    timing = {
+    return {
         "wall_s": round(t_end - t0, 6),
         "spawn_s": round(t_started - t0, 6),  # створення процесів (Process.start)
         "start_s": round(last_ready - t0, 6),  # до моменту, коли ОСТАННЯ частина почала рахувати
@@ -153,8 +159,6 @@ def _run(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, A
                    "start_s": round(r["t_ready"] - t0, 6), "compute_s": round(r["t_done"] - r["t_ready"], 6)}
                   for r in parts],
     }
-    return {"value": value, "cancelled": cancelled, "workers": workers, "lost_update": lost, "timing": timing,
-            "joined_s": round(t_joined - t0, 6)}
 
 
 def compute(req: ComputeRequest, job: dict[str, Any] | None = None) -> dict[str, Any] | None:
