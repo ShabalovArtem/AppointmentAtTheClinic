@@ -7,5 +7,5 @@ DROP INDEX IF EXISTS booking_visit_type_missing;
 ALTER TABLE booking DROP COLUMN IF EXISTS visit_type;
 DROP TABLE IF EXISTS visit_type;
 DROP TABLE IF EXISTS feature_flag;
-DELETE FROM schema_migrations WHERE version >= '011' AND version < '900';
+DELETE FROM schema_migrations WHERE version BETWEEN '011' AND '013';
 COMMIT;

@@ -12,7 +12,7 @@ DELETE FROM idempotency_key;
 DELETE FROM ws_ticket;
 DELETE FROM user_session;
 DELETE FROM app_user WHERE id NOT IN ('p-1001', 'p-1002', 'p-1003', 'p-1004', 'p-1005', 'u-registrar');
-UPDATE doctor_day d SET closed = false, slots_taken = coalesce((
+UPDATE doctor_day d SET closed = false, delay_min = 0, slots_taken = coalesce((
   SELECT sum(b.slots) FROM booking b
   WHERE b.doctor_day_id = d.id AND b.status IN ('held', 'confirmed', 'visited', 'no_show')), 0)
 WHERE NOT d.unprotected_test;

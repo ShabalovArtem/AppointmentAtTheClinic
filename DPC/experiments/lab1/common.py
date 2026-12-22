@@ -45,7 +45,8 @@ class Api:
             except (OSError, http.client.HTTPException) as exc:
                 conn.close()
                 self._local.conn = None
-                stale = isinstance(exc, (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError))
+                stale = isinstance(exc, (http.client.RemoteDisconnected, ConnectionResetError,
+                                         ConnectionAbortedError, BrokenPipeError))
                 if attempt == 2 or not stale:
                     return 0, {}, None, time.perf_counter() - started
         elapsed = time.perf_counter() - started

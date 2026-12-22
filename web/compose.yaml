@@ -24,6 +24,11 @@ x-server: &server
     FLAGS_URL: http://flags:8016
     OIDC_ISSUER: http://localhost:8180/realms/project
     OIDC_INTERNAL_URL: http://keycloak:8180/realms/project
+    OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-web-client-secret}  # D3.2: the secret of web-client in configs/keycloak
+    AUTH_TOKENS: ${AUTH_TOKENS:-opaque}  # D3.1: opaque | jwt
+    JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-0123456789abcdef}
+    JWT_TTL_MIN: ${JWT_TTL_MIN:-15}
+    JWT_REVOCATION: ${JWT_REVOCATION:-on}
     CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
     OTEL_ENABLED: ${OTEL_ENABLED:-off}
     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -323,6 +328,7 @@ services:
     volumes:
       - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ../DPC/configs/grafana/dashboards:/var/lib/grafana/dashboards-dpc:ro
     ports:
       - "${GRAFANA_PORT:-3000}:3000"
 

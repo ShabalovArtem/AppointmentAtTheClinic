@@ -101,7 +101,7 @@ def deploy(tag: str, *services: str) -> None:
 
 
 def schema_versions() -> list[str]:
-    return c.psql("SELECT version FROM schema_migrations WHERE version BETWEEN '011' AND '899' ORDER BY version").split()
+    return c.psql("SELECT version FROM schema_migrations WHERE version BETWEEN '011' AND '013' ORDER BY version").split()
 
 
 def migrate(to: str | None = None) -> str:

@@ -44,8 +44,10 @@
                             <input name="password" type="password" placeholder="пароль" autocomplete="current-password" required style="flex:1;min-width:140px">
                             <button class="btn primary">Увійти</button>
                             <button class="btn" type="button" id="show-register">Зареєструватися</button>
+                            <button class="btn" type="button" id="oidc-login">Увійти через Keycloak</button>
                         </form>
-                        <p class="hint">Демо: пацієнти patient1…patient5 / patient-pass, реєстратор registrar / registrar-pass.</p>
+                        <p class="hint">Демо: пацієнти patient1…patient5 / patient-pass, реєстратор registrar / registrar-pass.
+                            Keycloak (Д3.2, :8180): user1 / user1-pass — пацієнт, staff1 / staff1-pass — реєстратор.</p>
                     </div>
                     <!-- гість: реєстрація пацієнта -->
                     <div id="register-view" hidden>
@@ -135,7 +137,8 @@
                 <section class="pane" id="registry">
                     <div class="card">
                         <h2>Розклад лікарів (реєстратура)</h2>
-                        <p class="hint">Закриття дня: нові записи сайту й кол-центру отримують відмову, активні записи скасовуються.</p>
+                        <p class="hint">Закриття дня: нові записи сайту й кол-центру отримують відмову, активні записи скасовуються.
+                            Затримка: пацієнти з активним записом одразу отримують сповіщення.</p>
                         <div class="table-wrap" style="max-height:520px">
                             <table>
                                 <thead><tr><th>лікар</th><th>дата</th><th class="free">вільно</th><th>стан</th><th></th></tr></thead>
@@ -438,7 +441,6 @@ python DPC/experiments/lab3/fault.py</pre>
                 <b>Потік прибуттів.</b> Топік <code>arrivals</code>, вікно 30 хв, ключ <code>doctor_id</code>, кількість прибуттів
                 із запізненням (<code>late_min &gt; 0</code>); понад 3 — сигнал про затримку прийому.
             </p>
-            <div class="planned">Потокова задача ще не реалізована.</div>
             <div class="grid">
                 <div class="card">
                     <h2>Панель</h2>
@@ -465,7 +467,6 @@ python DPC/experiments/lab3/fault.py</pre>
                 <b>Координація.</b> Роль — розподільник скасованих слотів (оренда etcd, TTL ≤ 5 с). Ресурс приймає призначення
                 слоту з черги очікування лише від поточного зареєстрованого покоління.
             </p>
-            <div class="planned">Координатори й історія ще не реалізовані.</div>
             <div class="grid">
                 <div class="card">
                     <h2>Власник ролі</h2>

@@ -12,6 +12,7 @@ import {WEB_API} from "../core/config.js";
 import {$, esc} from "../core/dom.js";
 import {Problem} from "../core/http.js";
 import {call} from "./api.js";
+import {momentText} from "./format.js";
 
 const HISTORY = 20;          // скільки останніх сповіщень показати після входу
 const PAGE = 50;
@@ -31,6 +32,9 @@ const TEXT = {
     "coverage.approved": (p) => `Поліс підтверджено: запис ${p.booking_id} підтверджено`,
     "coverage.rejected": (p) => `Перевірка поліса: відмова (${p.detail ?? p.reason ?? ""}), запис ${p.booking_id} — ${p.booking_status ?? ""}`,
     "booking.cancelled": (p) => `Записи ${(p.booking_ids ?? []).join(", ")} скасовано: ${p.reason === "day-closed" ? "день прийому закрито" : p.reason ?? ""}`,
+    "doctor.delayed": (p) => p.delay_min
+        ? `${p.doctor_name ?? "Лікар"} затримується на ${p.delay_min} хв: прийом з ${momentText(p.starts_at, p.clinic_tz)}`
+        : `${p.doctor_name ?? "Лікар"} приймає за розкладом: з ${momentText(p.starts_at, p.clinic_tz)}`,
     "demo.message": (p) => `Тестове сповіщення №${p.n}`,
 };
 

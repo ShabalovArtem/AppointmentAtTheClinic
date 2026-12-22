@@ -92,8 +92,10 @@ def read_topic(topic: str, timeout_s: float = 30.0) -> tuple[list[Event], int]:
         meta = consumer.list_topics(topic, timeout=10).topics.get(topic)
         if meta is None or meta.error is not None or not meta.partitions:
             raise LookupError(topic)
-        ends = {p: consumer.get_watermark_offsets(TopicPartition(topic, p), timeout=10)[1] for p in meta.partitions}
-        pending = {p for p, end in ends.items() if end > 0}
+        # (low, high): після видалення за строком зберігання low = high - партиція порожня, чекати нічого
+        offsets = {p: consumer.get_watermark_offsets(TopicPartition(topic, p), timeout=10) for p in meta.partitions}
+        ends = {p: high for p, (_low, high) in offsets.items()}
+        pending = {p for p, (low, high) in offsets.items() if high > low}
         consumer.assign([TopicPartition(topic, p, OFFSET_BEGINNING) for p in pending])
 
         events, skipped, read = [], 0, 0

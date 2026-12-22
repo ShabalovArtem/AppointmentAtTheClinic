@@ -4,3 +4,7 @@ providers:
     type: file
     options:
       path: /var/lib/grafana/dashboards
+  - name: dpc
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards-dpc

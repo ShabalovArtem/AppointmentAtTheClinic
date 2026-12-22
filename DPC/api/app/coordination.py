@@ -5,6 +5,7 @@
   POST /v1/coordinator/generations   новий власник реєструє своє покоління (О6.2): приймається покоління,
                                      не менше за поточне; менше - STALE
   GET  /v1/history                   історія операцій ролі з результатами перевірки (О6.3)
+  GET  /v1/history/check             перевірка історії й інваріанта ресурсу (О6.3; те саме, що history_check.py)
 
 check_generation() викликає транзакція захищеного запису (waitlist.py) - перевірка покоління, предметна зміна
 й рядок історії фіксуються разом. Рядок ролі в coord_role - точка серіалізації: реєстрація бере його
@@ -151,6 +152,63 @@ async def history(
     items = [{**r, "at": iso(r["at"])} for r in rows]
     return {"role": role, "items": items, "next_after": items[-1]["seq"] if items else after}
 
+
+
+@router.get("/history/check")
+async def history_check(role: RoleQuery = None) -> dict[str, Any]:
+    """Історія в порядку seq (реєстрація й запис серіалізовані рядком ролі) і стан черги кожного дня.
+
+    Перевірки 1-2 - лише для записів із захистом (fenced): дні unprotected_test навмисно показують порушення.
+    """
+    role = role or config.COORD_ROLE
+    async with db.connection() as conn, conn.transaction():  # один знімок для історії й стану днів
+        items = await (await conn.execute(
+            "SELECT seq, kind, generation, slot_id, waitlist_id, result, fenced FROM coord_history "
+            "WHERE role = %s ORDER BY seq", (role,))).fetchall()
+        days = await (await conn.execute(
+            """SELECT d.id, d.unprotected_test,
+                      (SELECT array_agg(f.offered_to) FROM freed_slot f
+                        WHERE f.doctor_day_id = d.id AND f.offered_to IS NOT NULL) AS offered_slots,
+                      (SELECT array_agg(w.id) FROM waitlist_entry w
+                        WHERE w.doctor_day_id = d.id AND w.state = 'offered') AS offered_entries
+               FROM doctor_day d
+               WHERE EXISTS (SELECT 1 FROM waitlist_entry w WHERE w.doctor_day_id = d.id)
+               ORDER BY d.id""")).fetchall()
+
+    registered: int | None = None
+    registrations: list[int] = []
+    stale, unregistered = [], []
+    offers: dict[int, set[str]] = {}
+    results: dict[str, int] = {}
+    for op in items:
+        results[f"{op['kind']}:{op['result']}"] = results.get(f"{op['kind']}:{op['result']}", 0) + 1
+        if op["kind"] == "establish" and op["result"] == "OK":
+            registrations.append(op["generation"])
+            registered = op["generation"]
+        elif op["kind"] == "assign" and op["result"] == "OK":
+            offers.setdefault(op["slot_id"], set()).add(op["waitlist_id"])
+            if op["fenced"] and registered is not None and op["generation"] < registered:
+                stale.append(op["seq"])
+            elif op["fenced"] and (registered is None or op["generation"] > registered):
+                unregistered.append(op["seq"])
+
+    day_state = {}
+    for d in days:
+        slots, entries = d["offered_slots"] or [], set(d["offered_entries"] or [])
+        day_state[d["id"]] = {"unprotected_test": d["unprotected_test"],
+                              "invariant_ok": len(slots) == len(set(slots)) and set(slots) == entries}
+    double = {slot: sorted(p) for slot, p in offers.items() if len(p) > 1}
+    checks = {
+        "no_stale_accepted_after_registration": not stale,
+        "no_unregistered_accepted": not unregistered,
+        "generations_increase": all(a < b for a, b in zip(registrations, registrations[1:], strict=False)),
+        "invariant_ok_protected_days": all(s["invariant_ok"] for s in day_state.values() if not s["unprotected_test"]),
+    }
+    return {"role": role, "ok": all(checks.values()), "checks": checks, "operations": len(items),
+            "results": results, "registrations": registrations, "stale_accepted_seq": stale[:10],
+            "unregistered_accepted_seq": unregistered[:10],
+            # за всією історією, разом із навмисно незахищеними днями (там подвійна пропозиція - очікуваний результат)
+            "slots_with_two_patients": double, "days": day_state}
 
 # ------------------------------------------------------------------------------------------------ etcd
 

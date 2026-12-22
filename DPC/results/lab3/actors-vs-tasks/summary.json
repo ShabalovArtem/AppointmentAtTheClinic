@@ -1,0 +1,79 @@
+{
+  "runs": {
+    "tasks": {
+      "load": {
+        "receiver_delay_ms": 0,
+        "clients": 12,
+        "load_seconds": 20.0,
+        "in_flight_limit": 8,
+        "queue_capacity": 50,
+        "submits": 4925,
+        "accepted": 346,
+        "refused_429": 4579,
+        "share_429": 0.929746192893401,
+        "final_states": {
+          "done": 346
+        },
+        "throughput_per_s": 14.333865123863916,
+        "drained_after_s": 24.1,
+        "failed": 0,
+        "full_execution_ms": {
+          "p50": 3866.9,
+          "p95": 4322.3,
+          "n": 346
+        },
+        "max_in_flight_sampled": 8,
+        "max_in_flight_server": 8,
+        "ray_submitted": 362,
+        "max_queue": 50
+      },
+      "fault": {
+        "request_id": "fa-tasks-c89639cc",
+        "final_state": "done",
+        "deliveries": 2,
+        "bookings": 1,
+        "slots_taken_delta": 1,
+        "dispatcher_line": "api-1  | {\"time\": \"2026-12-22T11:23:55.374+00:00\", \"instance\": \"api\", \"event\": \"ray.task_done\", \"request_id\": \"fa-tasks-c89639cc\", \"decision\": \"done\", \"duplicate\": true, \"deliveries\": 2, \"worker\": \"1b6c406422a7:2147\", \"mode\": \"tasks\", \"actor_handled\": null}",
+        "ok": true
+      }
+    },
+    "actors": {
+      "load": {
+        "receiver_delay_ms": 0,
+        "clients": 12,
+        "load_seconds": 20.0,
+        "in_flight_limit": 8,
+        "queue_capacity": 50,
+        "submits": 4932,
+        "accepted": 362,
+        "refused_429": 4570,
+        "share_429": 0.9266017842660178,
+        "final_states": {
+          "done": 362
+        },
+        "throughput_per_s": 15.09007457259458,
+        "drained_after_s": 24.0,
+        "failed": 0,
+        "full_execution_ms": {
+          "p50": 3698.5,
+          "p95": 4146.4,
+          "n": 362
+        },
+        "max_in_flight_sampled": 8,
+        "max_in_flight_server": 8,
+        "ray_submitted": 378,
+        "max_queue": 50
+      },
+      "fault": {
+        "request_id": "fa-actors-4716504c",
+        "final_state": "done",
+        "deliveries": 2,
+        "bookings": 1,
+        "slots_taken_delta": 1,
+        "dispatcher_line": "api-1  | {\"time\": \"2026-12-22T11:24:32.604+00:00\", \"instance\": \"api\", \"event\": \"ray.task_done\", \"request_id\": \"fa-actors-4716504c\", \"decision\": \"done\", \"duplicate\": true, \"deliveries\": 2, \"worker\": \"cbfaefccdfdd:522\", \"mode\": \"actors\", \"actor_handled\": 1}",
+        "ok": true
+      }
+    }
+  },
+  "ok": true
+}

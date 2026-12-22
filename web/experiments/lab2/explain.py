@@ -41,11 +41,11 @@ def main() -> int:
     a = ap.parse_args()
 
     c.psql("DELETE FROM booking WHERE patient_id LIKE 'gen-%';")
-    c.psql(f"""INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, status, created_at, cancelled_at, cancel_reason)
+    c.psql(f"""INSERT INTO booking (id, channel, patient_id, doctor_day_id, slots, status, created_at, cancelled_at, cancel_reason, visit_type)
 SELECT 'gen-bk-' || g, 'web', 'gen-' || lpad((g % 1000)::text, 4, '0'),
        (ARRAY['dd-doc1-1202','dd-doc1-1203','dd-doc2-1202','dd-doc3-1203','dd-doc4-1202'])[1 + g % 5],
-       1 + g % 2, 'cancelled', now() - make_interval(secs => g * 37), now(), 'patient'
-FROM generate_series(1, {a.rows}) g;""")
+       1 + g % 2, 'cancelled', now() - make_interval(secs => g * 37), now(), 'patient', v.code
+FROM generate_series(1, {a.rows}) g JOIN visit_type v ON v.slots = 1 + g % 2;""")
     total = int(c.psql("SELECT count(*) FROM booking"))
     per_patient = int(c.psql("SELECT count(*) FROM booking WHERE patient_id = 'gen-0042'"))
 

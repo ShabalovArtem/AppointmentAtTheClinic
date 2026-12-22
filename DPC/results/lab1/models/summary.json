@@ -1,0 +1,99 @@
+{
+  "clients": 16,
+  "seconds": 20.0,
+  "ok": true,
+  "runs": [
+    {
+      "model": "asyncio",
+      "workers": 4,
+      "exit_code": 0,
+      "completed": 203,
+      "finals": {
+        "done": 203
+      },
+      "throughput_per_s": 7.6,
+      "processing_p50_ms": 549.4,
+      "processing_p95_ms": 777.2,
+      "health_p95_ms": 8.43,
+      "idle": {
+        "rss_mb": 76.7,
+        "threads": 5
+      },
+      "under_load": {
+        "rss_mb": 78.4,
+        "threads": 5
+      },
+      "invariant_ok": true,
+      "order_violations": 0
+    },
+    {
+      "model": "threads",
+      "workers": 4,
+      "exit_code": 0,
+      "completed": 205,
+      "finals": {
+        "done": 205
+      },
+      "throughput_per_s": 7.7,
+      "processing_p50_ms": 527.9,
+      "processing_p95_ms": 787.9,
+      "health_p95_ms": 6.74,
+      "idle": {
+        "rss_mb": 78.4,
+        "threads": 13
+      },
+      "under_load": {
+        "rss_mb": 80.2,
+        "threads": 13
+      },
+      "invariant_ok": true,
+      "order_violations": 0
+    },
+    {
+      "model": "asyncio",
+      "workers": 64,
+      "exit_code": 0,
+      "completed": 2465,
+      "finals": {
+        "done": 2465
+      },
+      "throughput_per_s": 120.1,
+      "processing_p50_ms": 534.0,
+      "processing_p95_ms": 804.0,
+      "health_p95_ms": 12.35,
+      "idle": {
+        "rss_mb": 77.1,
+        "threads": 5
+      },
+      "under_load": {
+        "rss_mb": 79.5,
+        "threads": 5
+      },
+      "invariant_ok": true,
+      "order_violations": 0
+    },
+    {
+      "model": "threads",
+      "workers": 64,
+      "exit_code": 0,
+      "completed": 2456,
+      "finals": {
+        "done": 2456
+      },
+      "throughput_per_s": 119.7,
+      "processing_p50_ms": 525.0,
+      "processing_p95_ms": 802.4,
+      "health_p95_ms": 24.19,
+      "idle": {
+        "rss_mb": 79.7,
+        "threads": 73
+      },
+      "under_load": {
+        "rss_mb": 82.6,
+        "threads": 73
+      },
+      "invariant_ok": true,
+      "order_violations": 0
+    }
+  ]
+}

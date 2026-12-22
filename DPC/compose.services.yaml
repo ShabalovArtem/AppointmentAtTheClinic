@@ -18,6 +18,7 @@ x-api: &api
     ETCD_URL: http://etcd:2379
     QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
     WORKERS: ${WORKERS:-4}
+    WORKER_MODEL: ${WORKER_MODEL:-asyncio}  # D1.1: asyncio | threads
     RESOURCE_MODE: ${RESOURCE_MODE:-locked}
     SLOW_MIN_MS: ${SLOW_MIN_MS:-200}
     SLOW_MAX_MS: ${SLOW_MAX_MS:-800}
@@ -29,6 +30,7 @@ x-api: &api
     RAY_TASK_CPUS: ${RAY_TASK_CPUS:-0.5}
     EXECUTION: ${EXECUTION:-ray}
     IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-4}
+    RAY_MODE: ${RAY_MODE:-tasks}  # D3.1: tasks | actors
     RECEIVER_DELAY_MS: ${RECEIVER_DELAY_MS:-0}
     COORD_ROLE: ${COORD_ROLE:-assigner}  # lab 6: the role GET /v1/coordinator shows by default
     FENCING: ${FENCING:-on}  # lab 6 (O6.3): off - no generation check, only on unprotected_test days

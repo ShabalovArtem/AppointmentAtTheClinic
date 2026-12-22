@@ -1,0 +1,122 @@
+{
+  "passed": 12,
+  "total": 12,
+  "checks": [
+    {
+      "check": "asyncio: під час завершення нові запити отримують 503 з Retry-After",
+      "ok": true,
+      "evidence": {
+        "statuses": {
+          "202": 3,
+          "503": 51,
+          "0": 5
+        },
+        "503_from_to_s": [
+          0.33,
+          5.99
+        ]
+      }
+    },
+    {
+      "check": "asyncio: стан прийнятого запиту читається до закриття слухача",
+      "ok": true,
+      "evidence": {
+        "200": 51
+      }
+    },
+    {
+      "check": "asyncio: усі 40 прийнятих запитів оброблено",
+      "ok": true,
+      "evidence": [
+        "done:40"
+      ]
+    },
+    {
+      "check": "asyncio: жодного запиту без кінцевого стану",
+      "ok": true,
+      "evidence": {
+        "unfinished": "0",
+        "accepted_before_signal": 3
+      }
+    },
+    {
+      "check": "asyncio: журнал записано до кінця",
+      "ok": true,
+      "evidence": {
+        "finished_lines": 43,
+        "events": [
+          "process.draining",
+          "booking.draining",
+          "booking.drained",
+          "api.stopped"
+        ]
+      }
+    },
+    {
+      "check": "asyncio: процес завершився сам, код 0",
+      "ok": true,
+      "evidence": {
+        "exit_code": "0",
+        "seconds": 10.9
+      }
+    },
+    {
+      "check": "threads: під час завершення нові запити отримують 503 з Retry-After",
+      "ok": true,
+      "evidence": {
+        "statuses": {
+          "202": 4,
+          "503": 43,
+          "0": 5
+        },
+        "503_from_to_s": [
+          0.43,
+          5.18
+        ]
+      }
+    },
+    {
+      "check": "threads: стан прийнятого запиту читається до закриття слухача",
+      "ok": true,
+      "evidence": {
+        "200": 43
+      }
+    },
+    {
+      "check": "threads: усі 40 прийнятих запитів оброблено",
+      "ok": true,
+      "evidence": [
+        "done:40"
+      ]
+    },
+    {
+      "check": "threads: жодного запиту без кінцевого стану",
+      "ok": true,
+      "evidence": {
+        "unfinished": "0",
+        "accepted_before_signal": 4
+      }
+    },
+    {
+      "check": "threads: журнал записано до кінця",
+      "ok": true,
+      "evidence": {
+        "finished_lines": 44,
+        "events": [
+          "process.draining",
+          "booking.draining",
+          "booking.drained",
+          "api.stopped"
+        ]
+      }
+    },
+    {
+      "check": "threads: процес завершився сам, код 0",
+      "ok": true,
+      "evidence": {
+        "exit_code": "0",
+        "seconds": 10.1
+      }
+    }
+  ]
+}

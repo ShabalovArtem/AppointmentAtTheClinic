@@ -1,0 +1,77 @@
+{
+  "passed": 10,
+  "total": 10,
+  "checks": [
+    {
+      "check": "повна черга: одразу QueueFull, без очікування",
+      "ok": true,
+      "evidence": {
+        "ms": 0.004
+      }
+    },
+    {
+      "check": "порядок FIFO",
+      "ok": true,
+      "evidence": "0, 1, 2"
+    },
+    {
+      "check": "8x8 потоків: кожен елемент оброблено рівно один раз",
+      "ok": true,
+      "evidence": {
+        "items": 160000,
+        "lost": 0,
+        "duplicated": 0
+      }
+    },
+    {
+      "check": "довжина не перевищує місткість, відмови були",
+      "ok": true,
+      "evidence": {
+        "capacity": 50,
+        "max": 50,
+        "refused": 15743
+      }
+    },
+    {
+      "check": "кожен споживач бачить елементи одного виробника в порядку подання",
+      "ok": true,
+      "evidence": true
+    },
+    {
+      "check": "усі споживачі завершилися після close()",
+      "ok": true,
+      "evidence": {
+        "alive": 0
+      }
+    },
+    {
+      "check": "8 обробників чекають на порожній черзі 1 с без витрат процесора",
+      "ok": true,
+      "evidence": {
+        "cpu_s": 0.0
+      }
+    },
+    {
+      "check": "одна робота будить одного обробника",
+      "ok": true,
+      "evidence": {
+        "woken": 1,
+        "ms": 0.03
+      }
+    },
+    {
+      "check": "join() чекає завершення оброблення, а не спорожнення черги",
+      "ok": true,
+      "evidence": {
+        "returned_before_task_done": false
+      }
+    },
+    {
+      "check": "close() будить усіх, хто чекає",
+      "ok": true,
+      "evidence": {
+        "alive": 0
+      }
+    }
+  ]
+}

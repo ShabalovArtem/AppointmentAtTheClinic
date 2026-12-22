@@ -6,14 +6,24 @@ web:
   items:
     - О1.5   # список із курсором
     - О1.6   # система, /health, журнал JSON
+    - Д1.1   # правило за часом: cancel_fee(ціна, прийом, момент), doctor_day_is_past(день, зона, зараз)
+    - Д1.2   # клієнт іншою мовою, ніж сервер: JavaScript і Python
+    - Д1.3   # RFC 9110 §15.5.6 (405 -> Allow з усіма методами) і RFC 9457 §3.1.2 - lab1_extras_check.py
+    - Д1.4   # правильний traceparent -> trace_id у рядку http.request
+    - Д1.5   # гроші, межа доби, 23- і 25-годинна доба, показ у зоні клініки
     - О2.3   # повтор після втраченої відповіді (after_commit_before_response)
     - О2.4   # повторні спроби в клієнті з тим самим ключем
     - О3.3   # CORS і відхилення змін зі стороннього Origin
     - О3.4   # сценарії входу й доступу в клієнті
     - Д2.1   # ліміт частоти змінювальних запитів (rate_limit нижче)
+    - Д2.2   # два способи захисту: INVARIANT_MODE=protected | conditional
+    - Д2.3   # другий інваріант: один активний запис пацієнта на день лікаря
     - Д2.4   # умовна зміна з If-Match (PATCH /v1/bookings/{id})
     - Д2.5   # повторне скасування не повертає слоти вдруге
     - Д2.6   # межі ресурсів: 503 з Retry-After
+    - Д2.7   # план запиту: індекс booking_patient_newest
+    - Д3.1   # JWT (AUTH_TOKENS=jwt) і відкликання: jti у revoked_jwt до exp - web/experiments/lab3/jwt_revocation.py
+    - Д3.2   # вхід через Keycloak (Authorization Code + PKCE): /v1/auth/oidc/config, /v1/auth/oidc/callback
     - Д3.3   # обмеження спроб входу (LOGIN_ATTEMPTS)
     - О4.4   # відновлення: publisher_before_send, after_external_before_commit
     - О4.5   # клієнт: запуск перевірки поліса й опитування з Retry-After
@@ -108,12 +118,21 @@ dpc:
   base: http://localhost:8000
   items:
     - О1.5   # час виконання й метрики
+    - Д1.1   # WORKER_MODEL=asyncio | threads (EXECUTION=local)
+    - Д1.2   # закон Літтла: DPC/experiments/lab1/littles_law.py
+    - Д1.3   # власна черга: DPC/api/app/boundedqueue.py (її використовує WORKER_MODEL=threads)
+    - Д1.4   # SIGTERM: нові запити - 503, прийняті оброблено, журнал дописано
     - О2.2   # дослідження точності
+    - Д2.1   # Монте-Карло неявок для овербукінгу: POST /v1/overbooking, еталон - біноміальна формула
     - Д2.2   # екстраполяція Річардсона
+    - Д2.3   # schedule=static|dynamic, skew - DPC/experiments/lab2/schedule.py
     - Д2.4   # послідовне, попарне й компенсоване сумування
     - Д2.5   # паралельна гістограма (histogram нижче)
     - Д2.6   # скасування розрахунку (compute.async_body нижче)
     - О3.2   # межа незавершених задач Ray (IN_FLIGHT_LIMIT)
+    - Д3.1   # RAY_MODE=tasks|actors - DPC/experiments/lab3/actors_vs_tasks.py
+    - Д3.2   # backend=ray у POST /v1/compute: частини на вузлах Ray (SPREAD)
+    - Д3.3   # Idempotency-Key на POST /v1/booking-requests
     - Д3.4   # повільний приймач і зворотний тиск (RECEIVER_DELAY_MS)
     - О4.1   # набори Parquet: small 10^5 і big 10^7 рядків, гарячий ключ doc-1
     - О4.4   # план і перекіс: тіло refresh {"dataset": "big", "join": "shuffle", "skew": "none|aqe"}

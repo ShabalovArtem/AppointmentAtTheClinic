@@ -5,7 +5,8 @@
 
 Головна операція POST /v1/bookings в ОДНІЙ транзакції:
   take_slots(doctor_day_id, slots)  — спільне з кол-центром DPC правило: блокування рядка doctor_day,
-                                      перевірка (день існує, не закритий, вистачає слотів) і зміна slots_taken;
+                                      перевірка (день існує, не минув, не закритий, вистачає слотів) і зміна
+                                      slots_taken;
   INSERT booking (held, expires_at)  — головна сутність; унікальний індекс не дає другого активного
                                       запису пацієнта до того самого лікаря на той самий день.
 Відповідь 201 надсилається лише після виходу з `conn.transaction()`, тобто після COMMIT.
@@ -57,7 +58,7 @@ async def list_doctors() -> dict[str, Any]:
 
 @router.get("/doctors/{doctor_id}/days")
 async def list_doctor_days(doctor_id: str) -> dict[str, Any]:
-    """Дні прийому лікаря (відкриті) з кількістю вільних слотів і ціною слоту."""
+    """Дні прийому лікаря (відкриті, від сьогодні) з кількістю вільних слотів і ціною слоту."""
     async with db.connection() as conn:
         doctor = await (
             await conn.execute("SELECT id, full_name, specialty FROM doctor WHERE id = %s", (doctor_id,))
@@ -68,6 +69,7 @@ async def list_doctor_days(doctor_id: str) -> dict[str, Any]:
             await conn.execute(
                 """SELECT id, day, clinic_tz, slots_total, slots_taken, price_minor, currency
                    FROM doctor_day WHERE doctor_id = %s AND NOT closed AND NOT unprotected_test AND NOT experiment
+                     AND NOT doctor_day_is_past(day, clinic_tz)
                    ORDER BY day, id""",
                 (doctor_id,),
             )
@@ -110,15 +112,19 @@ class BookingCreate(BaseModel):
 _BOOKING_SELECT = """
     SELECT b.id, b.channel, b.patient_id, b.doctor_day_id, b.slots, """ + visit_types.SQL_TYPE + """ AS visit_type,
            b.visit_reason, b.status, b.version,
-           b.created_at, b.expires_at, b.cancelled_at, b.cancel_reason, b.coverage_id, d.day, d.clinic_tz, d.price_minor, d.currency,
-           doc.id AS doctor_id, doc.full_name AS doctor_name, doc.specialty
+           b.created_at, b.expires_at, b.cancelled_at, b.cancel_reason, b.cancel_fee_minor, b.coverage_id, d.day, d.clinic_tz, d.price_minor, d.currency,
+           doc.id AS doctor_id, doc.full_name AS doctor_name, doc.specialty,
+           t.starts_at, free_cancel_until(t.starts_at) AS free_cancel_until,
+           late_cancel_fee(d.price_minor * b.slots) AS late_fee_minor
     FROM booking b
     JOIN doctor_day d ON d.id = b.doctor_day_id
+    CROSS JOIN LATERAL (SELECT doctor_day_starts_at(d.day, d.opens_at, d.delay_min, d.clinic_tz) AS starts_at) t
     JOIN doctor doc ON doc.id = d.doctor_id
 """
 
 
 def _booking_json(r: dict[str, Any]) -> dict[str, Any]:
+    currency = r["currency"].strip()
     return {
         "id": r["id"],
         "status": r["status"],
@@ -132,7 +138,13 @@ def _booking_json(r: dict[str, Any]) -> dict[str, Any]:
         "visit_type": r["visit_type"],  # ЛР6: нове поле; клієнт N його не читає
         "visit_reason": r["visit_reason"],
         # вартість: ціна слоту x кількість слотів, цілі копійки
-        "price": {"amount_minor": r["price_minor"] * r["slots"], "currency": r["currency"].strip()},
+        "price": {"amount_minor": r["price_minor"] * r["slots"], "currency": currency},
+        "starts_at": r["starts_at"].isoformat(),  # початок прийому лікаря з урахуванням затримки
+        # скасування підтвердженого запису після free_until - зі штрафом late_fee
+        "cancel_policy": {"free_until": r["free_cancel_until"].isoformat(),
+                          "late_fee": {"amount_minor": r["late_fee_minor"], "currency": currency}},
+        "cancel_fee": ({"amount_minor": r["cancel_fee_minor"], "currency": currency}
+                       if r["status"] == "cancelled" else None),
         "version": str(r["version"]),
         "created_at": r["created_at"].isoformat(),
         "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None,
@@ -144,6 +156,7 @@ def _booking_json(r: dict[str, Any]) -> dict[str, Any]:
 
 _REFUSALS = {
     "doctor-day-not-found": (404, "Doctor day not found"),
+    "day-past": (409, "Doctor day is in the past"),
     "day-closed": (409, "Doctor day is closed for booking"),
     "no-free-slots": (409, "Not enough free slots"),
 }
@@ -172,21 +185,30 @@ async def _take_slots(conn: psycopg.AsyncConnection, day_id: str, slots: int) ->
         hit = await (
             await conn.execute(
                 """UPDATE doctor_day SET slots_taken = slots_taken + %s
-                   WHERE id = %s AND NOT closed AND slots_taken + %s <= slots_total RETURNING id""",
+                   WHERE id = %s AND NOT closed AND slots_taken + %s <= slots_total
+                     AND NOT doctor_day_is_past(day, clinic_tz) RETURNING id""",
                 (slots, day_id, slots),
             )
         ).fetchone()
         if hit is not None:
             return None
-        day = await (await conn.execute("SELECT closed FROM doctor_day WHERE id = %s", (day_id,))).fetchone()
-        return "doctor-day-not-found" if day is None else "day-closed" if day["closed"] else "no-free-slots"
+        day = await (await conn.execute(
+            "SELECT closed, doctor_day_is_past(day, clinic_tz) AS past FROM doctor_day WHERE id = %s", (day_id,)
+        )).fetchone()
+        if day is None:
+            return "doctor-day-not-found"
+        return "day-past" if day["past"] else "day-closed" if day["closed"] else "no-free-slots"
     if mode == "unprotected":
         day = await (
             await conn.execute(
-                "SELECT slots_total, slots_taken, closed, unprotected_test FROM doctor_day WHERE id = %s", (day_id,)
+                """SELECT slots_total, slots_taken, closed, unprotected_test,
+                          doctor_day_is_past(day, clinic_tz) AS past FROM doctor_day WHERE id = %s""",
+                (day_id,),
             )
         ).fetchone()
         if day is not None and day["unprotected_test"]:
+            if day["past"]:
+                return "day-past"
             if day["closed"]:
                 return "day-closed"
             if day["slots_taken"] + slots > day["slots_total"]:
@@ -391,7 +413,9 @@ async def update_booking(
 @router.post("/bookings/{booking_id}/cancel")
 async def cancel_booking(booking_id: str, user: User) -> dict[str, Any]:
     """Скасування власного запису. Рядок блокується; слоти повертаються лише при переході
-    held|confirmed -> cancelled, тому повторне скасування повертає той самий стан і слоти вдруге не віддає."""
+    held|confirmed -> cancelled, тому повторне скасування повертає той самий стан: слоти вдруге не віддає, штраф не перераховує.
+
+    Штраф (cancel_fee() у базі) - лише за підтверджений запис: утримання held і так спливає без наслідків."""
     await ratelimit.check(user)
     async with db.connection() as conn, conn.transaction():
         # Порядок блокувань, спільний із закриттям дня: день -> запис. Навпаки - deadlock (cancel_close_race.py).
@@ -411,8 +435,12 @@ async def cancel_booking(booking_id: str, user: User) -> dict[str, Any]:
             raise Problem(404, "not-found", "Booking not found")
         if current["status"] in ("held", "confirmed"):
             await conn.execute(
-                """UPDATE booking SET status = 'cancelled', cancelled_at = now(), cancel_reason = 'patient',
-                          version = version + 1 WHERE id = %s""",
+                """UPDATE booking b SET status = 'cancelled', cancelled_at = now(), cancel_reason = 'patient',
+                          version = b.version + 1,
+                          cancel_fee_minor = CASE b.status WHEN 'confirmed' THEN cancel_fee(
+                            d.price_minor * b.slots,
+                            doctor_day_starts_at(d.day, d.opens_at, d.delay_min, d.clinic_tz), now()) ELSE 0 END
+                   FROM doctor_day d WHERE b.id = %s AND d.id = b.doctor_day_id""",
                 (booking_id,),
             )
             await conn.execute("SELECT release_slots(%s, %s)", (current["doctor_day_id"], current["slots"]))
@@ -430,7 +458,7 @@ def _by_patient(rows: list[dict[str, Any]]) -> dict[str, list[str]]:
     return out
 
 
-def _day_json(r: dict[str, Any]) -> dict[str, Any]:
+def day_json(r: dict[str, Any]) -> dict[str, Any]:
     out = {
         "id": r["id"],
         "day": r["day"].isoformat(),
@@ -440,13 +468,18 @@ def _day_json(r: dict[str, Any]) -> dict[str, Any]:
         "slot_minutes": 15,
         "price": {"amount_minor": r["price_minor"], "currency": r["currency"].strip()},
         "closed": r["closed"],
+        "past": r["past"],
+        "starts_at": r["starts_at"].isoformat(),
+        "delay_min": r["delay_min"],
     }
     if "doctor_id" in r:
         out["doctor"] = {"id": r["doctor_id"], "full_name": r["full_name"], "specialty": r["specialty"]}
     return out
 
 
-_DAY_SELECT = """SELECT d.id, d.day, d.clinic_tz, d.slots_total, d.slots_taken, d.price_minor, d.currency, d.closed,
+DAY_SELECT = """SELECT d.id, d.day, d.clinic_tz, d.slots_total, d.slots_taken, d.price_minor, d.currency, d.closed,
+                        d.delay_min, d.delay_version, doctor_day_is_past(d.day, d.clinic_tz) AS past,
+                        doctor_day_starts_at(d.day, d.opens_at, d.delay_min, d.clinic_tz) AS starts_at,
                         doc.id AS doctor_id, doc.full_name, doc.specialty
                  FROM doctor_day d JOIN doctor doc ON doc.id = d.doctor_id"""
 
@@ -478,9 +511,9 @@ async def close_doctor_day(doctor_day_id: str, staff: Staff) -> dict[str, Any]:
         if freed:
             await conn.execute("SELECT release_slots(%s, %s)", (doctor_day_id, freed))
         await conn.execute("UPDATE doctor_day SET closed = true WHERE id = %s", (doctor_day_id,))
-        row = await (await conn.execute(_DAY_SELECT + " WHERE d.id = %s", (doctor_day_id,))).fetchone()
+        row = await (await conn.execute(DAY_SELECT + " WHERE d.id = %s", (doctor_day_id,))).fetchone()
     log("doctor_day.closed", doctor_day_id=doctor_day_id, staff_id=staff["id"], cancelled=len(cancelled))
-    return {**_day_json(row), "cancelled_bookings": [r["id"] for r in cancelled]}
+    return {**day_json(row), "cancelled_bookings": [r["id"] for r in cancelled]}
 
 
 @router.get("/doctor-days")
@@ -488,6 +521,6 @@ async def list_all_doctor_days(staff: Staff) -> dict[str, Any]:
     """Розклад для реєстратури: усі дні, включно із закритими (крім тестових днів дослідів)."""
     async with db.connection() as conn:
         rows = await (
-            await conn.execute(_DAY_SELECT + " WHERE NOT d.unprotected_test AND NOT d.experiment ORDER BY d.day, doc.full_name, d.id")
+            await conn.execute(DAY_SELECT + " WHERE NOT d.unprotected_test AND NOT d.experiment ORDER BY d.day, doc.full_name, d.id")
         ).fetchall()
-    return {"items": [_day_json(r) for r in rows]}
+    return {"items": [day_json(r) for r in rows]}

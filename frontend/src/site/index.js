@@ -34,7 +34,7 @@ function applyRole(user) {
 // сповіщення про записи — оновити «Мої записи», якщо вкладку відкрито
 let reloadTimer = null;
 onNotification((item) => {
-    if (!/^(booking|coverage|state)\./.test(item.kind)) return;
+    if (!/^(booking|coverage|doctor|state)\./.test(item.kind)) return;
     clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => $("mine").classList.contains("active") && loadAllBookings(), 300);
 });

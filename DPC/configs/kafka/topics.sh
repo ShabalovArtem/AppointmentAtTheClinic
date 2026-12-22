@@ -6,6 +6,7 @@ set -eu
 BIN=/opt/kafka/bin
 for t in $TOPICS; do
   "$BIN/kafka-topics.sh" --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
-    --topic "${t%%:*}" --partitions "${t##*:}" --replication-factor 1
+    --topic "${t%%:*}" --partitions "${t##*:}" --replication-factor 1 \
+    --config retention.ms=-1  # the batch panel (O5.5) reads the whole topic: keep events until the volume is reset
 done
 "$BIN/kafka-topics.sh" --bootstrap-server "$BOOTSTRAP" --list

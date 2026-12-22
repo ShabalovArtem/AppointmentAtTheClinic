@@ -1,0 +1,79 @@
+{
+  "checks": [
+    {
+      "check": "повтор із тим самим ключем і тілом — той самий id, Idempotent-Replayed",
+      "ok": true,
+      "evidence": {
+        "first": {
+          "id": "idem-12bd46a5da",
+          "state": "queued",
+          "location": "/v1/booking-requests/idem-12bd46a5da"
+        },
+        "second": {
+          "id": "idem-12bd46a5da",
+          "state": "processing",
+          "location": "/v1/booking-requests/idem-12bd46a5da"
+        },
+        "rows": "1"
+      }
+    },
+    {
+      "check": "той самий ключ з іншим тілом — 409 idempotency-key-reused",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/idempotency-key-reused",
+        "title": "Idempotency-Key was used with a different body",
+        "status": 409,
+        "detail": "key=idem-577b56848d8f4267a13c7920e3e68379",
+        "instance": "/v1/booking-requests"
+      }
+    },
+    {
+      "check": "20 одночасних дублікатів — одне приймання, слот зайнято один раз",
+      "ok": true,
+      "evidence": {
+        "statuses": [
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202,
+          202
+        ],
+        "replayed": 19,
+        "booking_request/keys/bookings": [
+          "1",
+          "1",
+          "1"
+        ],
+        "slots_taken_delta": 1
+      }
+    },
+    {
+      "check": "без заголовка повтор request_id — 409 duplicate-request",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/duplicate-request",
+        "title": "Request id already used",
+        "status": 409,
+        "detail": "request_id=idem-12bd46a5da",
+        "instance": "/v1/booking-requests"
+      }
+    }
+  ],
+  "ok": true
+}

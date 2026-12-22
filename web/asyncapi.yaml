@@ -47,6 +47,8 @@ channels:
         $ref: "#/components/messages/CoverageApproved"
       coverageRejected:
         $ref: "#/components/messages/CoverageRejected"
+      doctorDelayed:
+        $ref: "#/components/messages/DoctorDelayed"
   domainEventsDlq:
     address: domain-events.dlq
     servers:
@@ -274,6 +276,37 @@ components:
                 const: coverage.rejected
               data:
                 $ref: "#/components/schemas/CoverageResult"
+    DoctorDelayed:
+      name: doctor.delayed
+      title: Реєстратор змінив затримку лікаря (POST /v1/doctor-days/{id}/delay)
+      headers:
+        $ref: "#/components/schemas/KafkaHeaders"
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              type:
+                const: doctor.delayed
+              subject:
+                description: id дня лікаря; entityversion — номер зміни затримки цього дня
+              data:
+                type: object
+                required: [doctor_day_id, doctor_id, delay_min, starts_at]
+                properties:
+                  doctor_day_id:
+                    type: string
+                  doctor_id:
+                    type: string
+                  delay_min:
+                    type: integer
+                    minimum: 0
+                    maximum: 480
+                    description: Повна затримка від розкладу; 0 — затримку знято
+                  starts_at:
+                    type: string
+                    format: date-time
+                    description: Новий початок прийому
     Quarantined:
       name: quarantined
       title: Повідомлення в карантині
@@ -304,7 +337,7 @@ components:
           - type: object
             properties:
               type:
-                enum: [coverage.approved, coverage.rejected, booking.cancelled, demo.message]
+                enum: [coverage.approved, coverage.rejected, booking.cancelled, doctor.delayed, demo.message]
               subject:
                 description: id користувача
               entityversion:

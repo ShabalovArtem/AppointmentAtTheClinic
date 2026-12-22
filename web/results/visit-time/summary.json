@@ -1,0 +1,227 @@
+{
+  "passed": 22,
+  "total": 22,
+  "checks": [
+    {
+      "check": "сайт: запис на минулий день - 409 day-past",
+      "ok": true,
+      "evidence": {
+        "status": 409,
+        "body": {
+          "type": "https://example.edu/problems/day-past",
+          "title": "Doctor day is in the past",
+          "status": 409,
+          "detail": "doctor_day_id=vt-past, slots=1",
+          "instance": "/v1/bookings"
+        }
+      }
+    },
+    {
+      "check": "кол-центр: те саме правило - rejected/day-past",
+      "ok": true,
+      "evidence": {
+        "id": "vt-7f4fc527",
+        "doctor_day_id": "vt-past",
+        "patient_id": "p-vt",
+        "slots": 1,
+        "state": "rejected",
+        "reason": "day-past",
+        "received_at": "2026-12-21T12:15:08.999276Z",
+        "started_at": "2026-12-21T12:15:09.002333Z",
+        "finished_at": "2026-12-21T12:15:09.217161Z",
+        "timing": {
+          "queue_wait_ms": 5.4,
+          "processing_ms": 219.8,
+          "delivery_wait_ms": 42.3,
+          "total_ms": 225.2
+        }
+      }
+    },
+    {
+      "check": "черга очікування на минулий день - 409",
+      "ok": true,
+      "evidence": {
+        "status": 409
+      }
+    },
+    {
+      "check": "слоти минулого дня не зайнято",
+      "ok": true,
+      "evidence": {
+        "slots_taken": "0"
+      }
+    },
+    {
+      "check": "вчора - минулий, сьогодні й завтра - ні",
+      "ok": true,
+      "evidence": "true,false,false"
+    },
+    {
+      "check": "межа 2 год: на секунду раніше 0, рівно 0, на секунду пізніше 20 %",
+      "ok": true,
+      "evidence": "0,0,10000"
+    },
+    {
+      "check": "утримання held менш ніж за 2 год - без штрафу",
+      "ok": true,
+      "evidence": {
+        "amount_minor": 0,
+        "currency": "UAH"
+      }
+    },
+    {
+      "check": "підтверджений менш ніж за 2 год - 20 %, цілі копійки",
+      "ok": true,
+      "evidence": {
+        "amount_minor": 13333,
+        "currency": "UAH"
+      }
+    },
+    {
+      "check": "умови скасування показано заздалегідь",
+      "ok": true,
+      "evidence": {
+        "free_until": "2026-12-21T11:15:08.930458+00:00",
+        "late_fee": {
+          "amount_minor": 13333,
+          "currency": "UAH"
+        }
+      }
+    },
+    {
+      "check": "повторне скасування - той самий штраф і версія",
+      "ok": true,
+      "evidence": {
+        "amount_minor": 13333,
+        "currency": "UAH"
+      }
+    },
+    {
+      "check": "підтверджений за 3 дні - без штрафу",
+      "ok": true,
+      "evidence": {
+        "amount_minor": 0,
+        "currency": "UAH"
+      }
+    },
+    {
+      "check": "пацієнт не може оголосити затримку - 403",
+      "ok": true,
+      "evidence": {
+        "status": 403
+      }
+    },
+    {
+      "check": "затримка поза межами 0-480 - 422",
+      "ok": true,
+      "evidence": [
+        422,
+        422
+      ]
+    },
+    {
+      "check": "реєстратор: затримка 90 хв, сповіщено двох пацієнтів",
+      "ok": true,
+      "evidence": {
+        "id": "vt-late",
+        "day": "2026-12-21",
+        "clinic_tz": "Europe/Kyiv",
+        "slots_total": 10,
+        "slots_free": 8,
+        "slot_minutes": 15,
+        "price": {
+          "amount_minor": 33333,
+          "currency": "UAH"
+        },
+        "closed": false,
+        "past": false,
+        "starts_at": "2026-12-21T14:45:08.930458+00:00",
+        "delay_min": 90,
+        "doctor": {
+          "id": "doc-vt",
+          "full_name": "Тестовий Лікар",
+          "specialty": "тест"
+        },
+        "notified_patients": 2
+      }
+    },
+    {
+      "check": "повтор - нікого не сповіщено",
+      "ok": true,
+      "evidence": {
+        "notified": 0
+      }
+    },
+    {
+      "check": "одна подія doctor.delayed, опублікована в Kafka",
+      "ok": true,
+      "evidence": {
+        "count,version,published": "1,1,1"
+      }
+    },
+    {
+      "check": "у стрічці кожного - одне сповіщення з власним записом",
+      "ok": true,
+      "evidence": [
+        {
+          "position": 1,
+          "id": "01a29886-f491-77c5-8f0c-ae5f6973e63b",
+          "kind": "doctor.delayed",
+          "payload": {
+            "clinic_tz": "Europe/Kyiv",
+            "delay_min": 90,
+            "doctor_id": "doc-vt",
+            "starts_at": "2026-12-21T14:45:08.930458+00:00",
+            "booking_ids": [
+              "bk-81dfda34c2ac42759504"
+            ],
+            "doctor_name": "Тестовий Лікар",
+            "doctor_day_id": "vt-late"
+          },
+          "created_at": "2026-12-21T12:15:10.988085+00:00"
+        }
+      ]
+    },
+    {
+      "check": "затримка зсуває прийом: до нього понад 2 год - скасування без штрафу",
+      "ok": true,
+      "evidence": {
+        "before": "2026-12-21T13:15:08.930458+00:00",
+        "after": "2026-12-21T14:45:08.930458+00:00",
+        "fee": {
+          "amount_minor": 0,
+          "currency": "UAH"
+        }
+      }
+    },
+    {
+      "check": "затримка минулого дня - 409 day-past",
+      "ok": true,
+      "evidence": {
+        "status": 409
+      }
+    },
+    {
+      "check": "день закрила клініка - без штрафу",
+      "ok": true,
+      "evidence": {
+        "amount_minor": 0,
+        "currency": "UAH"
+      }
+    },
+    {
+      "check": "затримка закритого дня - 409 day-closed",
+      "ok": true,
+      "evidence": {
+        "status": 409
+      }
+    },
+    {
+      "check": "інваріант місткості збережено на всіх днях",
+      "ok": true,
+      "evidence": {
+        "violations": "0"
+      }
+    }
+  ]
+}

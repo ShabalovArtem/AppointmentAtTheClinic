@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "check": "Keycloak повертає код і той самий state; у конфігурації S256",
+      "ok": true,
+      "evidence": {
+        "authorization_endpoint": "http://localhost:8180/realms/project/protocol/openid-connect/auth",
+        "client_id": "web-client",
+        "scope": "openid profile",
+        "code_challenge_method": "S256",
+        "redirect_uris": [
+          "http://localhost:8081/"
+        ],
+        "end_session_endpoint": "http://localhost:8180/realms/project/protocol/openid-connect/logout"
+      }
+    },
+    {
+      "check": "user1: обмін коду — 200, локальна сесія, роль patient, логін kc.user1",
+      "ok": true,
+      "evidence": {
+        "status": 200,
+        "user": {
+          "id": "kc-476b866e0b4c",
+          "login": "kc.user1",
+          "name": "User One",
+          "role": "patient"
+        },
+        "token_kind": "opaque"
+      }
+    },
+    {
+      "check": "сесія діє на app-a і app-b",
+      "ok": true,
+      "evidence": null
+    },
+    {
+      "check": "пацієнт із Keycloak не має функції персоналу (403)",
+      "ok": true,
+      "evidence": 403
+    },
+    {
+      "check": "той самий код удруге — 401 (код одноразовий)",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/oidc-code-rejected",
+        "title": "The identity provider rejected the code",
+        "status": 401,
+        "instance": "/v1/auth/oidc/callback"
+      }
+    },
+    {
+      "check": "хибний code_verifier — 401 (PKCE)",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/oidc-code-rejected",
+        "title": "The identity provider rejected the code",
+        "status": 401,
+        "instance": "/v1/auth/oidc/callback"
+      }
+    },
+    {
+      "check": "чужий nonce — 401",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/oidc-nonce-mismatch",
+        "title": "Identity token nonce does not match",
+        "status": 401,
+        "instance": "/v1/auth/oidc/callback"
+      }
+    },
+    {
+      "check": "недозволений redirect_uri — 400 до звернення до провайдера",
+      "ok": true,
+      "evidence": {
+        "type": "https://example.edu/problems/oidc-redirect-uri",
+        "title": "redirect_uri is not allowed",
+        "status": 400,
+        "detail": "redirect_uri=http://evil.example/",
+        "instance": "/v1/auth/oidc/callback"
+      }
+    },
+    {
+      "check": "повторний вхід — той самий локальний користувач (issuer + sub)",
+      "ok": true,
+      "evidence": {
+        "first": "kc-476b866e0b4c",
+        "again": "kc-476b866e0b4c"
+      }
+    },
+    {
+      "check": "staff1 (роль staff у Keycloak) — роль staff, функція персоналу 200",
+      "ok": true,
+      "evidence": {
+        "id": "kc-4d9f53932391",
+        "login": "kc.staff1",
+        "name": "Staff One",
+        "role": "staff"
+      }
+    },
+    {
+      "check": "пароль Keycloak не дає локального входу до kc.user1 (401)",
+      "ok": true,
+      "evidence": 401
+    },
+    {
+      "check": "вихід — 204, далі токен 401",
+      "ok": true,
+      "evidence": 204
+    }
+  ],
+  "ok": true,
+  "passed": 12,
+  "total": 12
+}

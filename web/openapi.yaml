@@ -245,6 +245,7 @@ paths:
       description: |
         ЛР5: у тій самій транзакції — подія `session.revoked` (outbox → топік notifications); шлюзи закривають
         з'єднання WebSocket цієї сесії кодом 1008. Інші сесії користувача не зачіпаються.
+        Д3.1 (AUTH_TOKENS=jwt): jti токена записується в revoked_jwt до його exp; запит із ним — 401.
       responses:
         "204":
           description: Вихід виконано
@@ -252,6 +253,105 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/auth/oidc/config:
+    get:
+      tags:
+        - auth
+      operationId: oidcConfig
+      summary: "Д3.2: параметри входу через Keycloak (Authorization Code + PKCE)"
+      security: []
+      responses:
+        "200":
+          description: Адреса сторінки входу провайдера, client_id, scope, дозволені redirect_uri
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - authorization_endpoint
+                  - client_id
+                  - scope
+                properties:
+                  authorization_endpoint:
+                    type: string
+                    format: uri
+                  client_id:
+                    type: string
+                  scope:
+                    type: string
+                  code_challenge_method:
+                    type: string
+                    const: S256
+                  redirect_uris:
+                    type: array
+                    items:
+                      type: string
+                  end_session_endpoint:
+                    type: string
+              example:
+                authorization_endpoint: http://localhost:8180/realms/project/protocol/openid-connect/auth
+                client_id: web-client
+                scope: openid profile
+                code_challenge_method: S256
+                redirect_uris:
+                  - http://localhost:8081/
+                end_session_endpoint: http://localhost:8180/realms/project/protocol/openid-connect/logout
+  /v1/auth/oidc/callback:
+    post:
+      tags:
+        - auth
+      operationId: oidcCallback
+      summary: "Д3.2: обмін коду Keycloak на локальну сесію"
+      description: |
+        Сервер обмінює код (з секретом конфіденційного клієнта й code_verifier), перевіряє id_token і access_token
+        (RS256 за JWKS, iss, aud, exp, nonce), знаходить або створює користувача за (issuer, sub) і відкриває
+        звичайну сесію. Роль — з realm_access.roles: staff → staff, інакше patient.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - code
+                - code_verifier
+                - redirect_uri
+                - nonce
+              properties:
+                code:
+                  type: string
+                code_verifier:
+                  type: string
+                  pattern: "^[A-Za-z0-9._~-]{43,128}$"
+                redirect_uri:
+                  type: string
+                nonce:
+                  type: string
+                  minLength: 16
+            example:
+              code: "{code}"
+              code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+              redirect_uri: http://localhost:8081/
+              nonce: n-0S6_WzA2Mj-abcdef
+      responses:
+        "200":
+          description: Вхід виконано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "503":
           $ref: "#/components/responses/Unavailable"
   /v1/me:
@@ -403,9 +503,10 @@ paths:
       operationId: createBooking
       summary: Утримати 1–2 слоти дня лікаря (запис у стані held до expires_at)
       description: |
-        В одній транзакції: спільне з кол-центром DPC правило `take_slots()` (день існує, не закритий,
+        В одній транзакції: спільне з кол-центром DPC правило `take_slots()` (день існує, не минув, не закритий,
         вистачає слотів; рядок дня заблоковано) і запис бронювання. 201 надсилається після фіксації.
-        У пацієнта не більше одного активного запису до лікаря на день — інакше 409.
+        У пацієнта не більше одного активного запису до лікаря на день — інакше 409. День, що минув за датою
+        в зоні клініки, — 409 day-past.
         ЛР6: тривалість задає тип прийому (див. BookingCreate); відбиток ключа ідемпотентності не враховує
         відсутніх visit_type/slots, тож повтор тим самим ключем на сервері іншої версії повертає той самий запис.
         Ключ ідемпотентності й збережена відповідь записуються в тій самій транзакції; відмови за
@@ -588,6 +689,10 @@ paths:
         - bookings
       operationId: cancelBooking
       summary: Скасувати власний запис (слоти повертаються; повторне скасування повертає той самий стан і слоти вдруге не віддає)
+      description: |
+        Скасування підтвердженого запису менш ніж за 2 год до прийому — штраф 20 % вартості (`cancel_fee`); рівно
+        за 2 год — ще без штрафу. Утримання held, закриття дня й відмова страхової — без штрафу. Штраф лише
+        нараховується: оплати в системі немає. Повтор повертає вже нарахований.
       x-course: cancel
       responses:
         "200":
@@ -669,6 +774,60 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/doctor-days/{id}/delay:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags:
+        - bookings
+      operationId: setDoctorDelay
+      summary: Реєстратор повідомляє, що лікар затримується на N хвилин (пацієнт — 403)
+      description: |
+        `minutes` — повна затримка від розкладу, 0 знімає її. В одній транзакції: затримка дня, подія
+        `doctor.delayed` і сповіщення пацієнтам з активним записом. Повтор із тим самим значенням нічого не змінює
+        й нікого не сповіщає. Минулий або закритий день — 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - minutes
+              properties:
+                minutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 480
+            example:
+              minutes: 30
+      responses:
+        "200":
+          description: Затримку записано; notified_patients — скільком пацієнтам надіслано сповіщення
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/DoctorDay"
+                  - type: object
+                    properties:
+                      notified_patients:
+                        type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -1188,6 +1347,16 @@ components:
           $ref: "#/components/schemas/Money"
         closed:
           type: boolean
+        past:
+          type: boolean
+          description: День минув за датою в зоні клініки (лише розклад реєстратури)
+        starts_at:
+          type: string
+          format: date-time
+          description: Початок прийому з урахуванням затримки (лише розклад реєстратури)
+        delay_min:
+          type: integer
+          description: Оголошена затримка лікаря, хвилини (лише розклад реєстратури)
         doctor:
           $ref: "#/components/schemas/Doctor"
     Booking:
@@ -1272,6 +1441,25 @@ components:
             - day-closed
             - coverage-rejected
             - null
+        starts_at:
+          type: string
+          format: date-time
+          description: Початок прийому лікаря цього дня з урахуванням затримки
+        cancel_policy:
+          type: object
+          description: Умови скасування підтвердженого запису
+          properties:
+            free_until:
+              type: string
+              format: date-time
+              description: До цього моменту включно скасування безкоштовне (2 год до прийому)
+            late_fee:
+              $ref: "#/components/schemas/Money"
+        cancel_fee:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: Нарахований штраф скасованого запису (0 — без штрафу); null — запис не скасовано
         coverage_id:
           type:
             - string
@@ -1324,6 +1512,12 @@ components:
         expires_at:
           type: string
           format: date-time
+        token_kind:
+          type: string
+          enum:
+            - opaque
+            - jwt
+          description: "Д3.1: opaque — випадковий токен; jwt — HS256 {iss, sub, jti, iat, exp}"
         user:
           type: object
           properties:
@@ -1419,7 +1613,7 @@ components:
           format: uuid
         kind:
           type: string
-          description: coverage.approved, coverage.rejected, booking.cancelled (demo.message — лише досліди)
+          description: coverage.approved, coverage.rejected, booking.cancelled, doctor.delayed (demo.message — лише досліди)
         payload:
           type: object
         created_at:

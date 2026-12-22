@@ -1,0 +1,87 @@
+{
+  "tolerance": 0.05,
+  "ok": true,
+  "runs": [
+    {
+      "offered_per_s": 4.0,
+      "accepted": 98,
+      "refused_429": 0,
+      "window_s": 25.5,
+      "lambda_per_s": 3.842,
+      "samples": 1478,
+      "utilization": 0.483,
+      "queue": {
+        "L": 0.145,
+        "W_s": 0.04,
+        "lambda_W": 0.153,
+        "error": 0.0535
+      },
+      "workers": {
+        "L": 1.933,
+        "W_s": 0.503,
+        "lambda_W": 1.932,
+        "error": 0.0006
+      },
+      "system": {
+        "L": 2.078,
+        "W_s": 0.543,
+        "lambda_W": 2.085,
+        "error": 0.0031
+      }
+    },
+    {
+      "offered_per_s": 7.0,
+      "accepted": 186,
+      "refused_429": 0,
+      "window_s": 26.0,
+      "lambda_per_s": 7.154,
+      "samples": 1491,
+      "utilization": 0.935,
+      "queue": {
+        "L": 4.046,
+        "W_s": 0.567,
+        "lambda_W": 4.057,
+        "error": 0.0029
+      },
+      "workers": {
+        "L": 3.739,
+        "W_s": 0.522,
+        "lambda_W": 3.737,
+        "error": 0.0005
+      },
+      "system": {
+        "L": 7.784,
+        "W_s": 1.09,
+        "lambda_W": 7.794,
+        "error": 0.0012
+      }
+    },
+    {
+      "offered_per_s": 14.0,
+      "accepted": 242,
+      "refused_429": 109,
+      "window_s": 32.2,
+      "lambda_per_s": 7.519,
+      "samples": 1826,
+      "utilization": 0.988,
+      "queue": {
+        "L": 37.68,
+        "W_s": 5.013,
+        "lambda_W": 37.691,
+        "error": 0.0003
+      },
+      "workers": {
+        "L": 3.952,
+        "W_s": 0.526,
+        "lambda_W": 3.951,
+        "error": 0.0002
+      },
+      "system": {
+        "L": 41.632,
+        "W_s": 5.538,
+        "lambda_W": 41.642,
+        "error": 0.0002
+      }
+    }
+  ]
+}

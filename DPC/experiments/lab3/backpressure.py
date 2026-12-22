@@ -26,8 +26,9 @@ sys.path.insert(0, str(c.ROOT / "DPC" / "experiments" / "lab1"))
 from common import Api, percentile  # noqa: E402  (keep-alive HTTP із ЛР1)
 
 
-def run(delay_ms: int, clients: int, seconds: float) -> dict:
-    c.restart_api({"EXECUTION": "ray", "RECEIVER_DELAY_MS": str(delay_ms), "IN_FLIGHT_LIMIT": "8", "QUEUE_CAPACITY": "50"})
+def run(delay_ms: int, clients: int, seconds: float, extra_env: dict | None = None) -> dict:
+    c.restart_api({"EXECUTION": "ray", "RECEIVER_DELAY_MS": str(delay_ms), "IN_FLIGHT_LIMIT": "8", "QUEUE_CAPACITY": "50",
+                   **(extra_env or {})})
     api = Api(c.API, c.TOKEN)
     # прогрів: після перезапуску api Ray запускає нові процеси-виконавці для нового завдання (job);
     # 16 запитів до початку вимірювання, щоб холодний старт не потрапив у виміри

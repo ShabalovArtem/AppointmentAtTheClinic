@@ -55,8 +55,9 @@ def restart_api(env: dict) -> None:
     compose("up", "-d", "--no-deps", "--force-recreate", "api", env=env)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        logs = compose("logs", "api", "--since", "2m", check=False)
-        if call("GET", "/health")[0] == 200 and ("ray.connected" in logs or env.get("EXECUTION") == "local"):
+        status, metrics = call("GET", "/metrics")
+        if status == 200 and (metrics["execution"] == "local"
+                              or "ray.connected" in compose("logs", "api", "--since", "2m", check=False)):
             return
         time.sleep(1)
     raise SystemExit("api is not ready")

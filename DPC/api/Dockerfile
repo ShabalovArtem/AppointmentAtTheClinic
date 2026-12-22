@@ -18,4 +18,5 @@ COPY app ./app
 RUN mkdir -p /data /faults
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+# app.serve: uvicorn plus the drain phase of D1.4 (503 for new requests while the queue is being finished)
+CMD ["python", "-m", "app.serve"]

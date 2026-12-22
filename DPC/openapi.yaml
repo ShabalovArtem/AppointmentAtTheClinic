@@ -112,6 +112,17 @@ paths:
       operationId: createBookingRequest
       summary: Прийняти запит на запис до лікаря в обмежену чергу
       x-course: receiver
+      description: |
+        Д3.3: з заголовком Idempotency-Key повтор із тим самим ключем і тілом повертає 202 з тим самим `id`
+        і заголовком `Idempotent-Replayed: true` (у черзі не займає місця); той самий ключ з іншим тілом — 409
+        `idempotency-key-reused`; одночасні дублікати — одне приймання. Без заголовка повтор `request_id` — 409.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._:-]{1,128}$"
       requestBody:
         required: true
         content:
@@ -127,9 +138,13 @@ paths:
                   slots: 1
       responses:
         "202":
-          description: Прийнято в чергу
+          description: Прийнято в чергу (або повтор із тим самим Idempotency-Key — той самий id)
           headers:
             Location:
+              schema:
+                type: string
+            Idempotent-Replayed:
+              description: "true — відповідь на повтор із тим самим Idempotency-Key"
               schema:
                 type: string
           content:
@@ -364,6 +379,26 @@ paths:
                     - spread
                   default: none
                   description: spread — частина k на логічний процесор 2k (окреме фізичне ядро), дослід О2.3
+                schedule:
+                  type: string
+                  enum:
+                    - static
+                    - dynamic
+                  default: static
+                  description: "Д2.3: static — суцільний діапазон на частину; dynamic — порції по chunk зі спільного лічильника (лише mode=local)"
+                skew:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                  default: 1
+                  description: "Д2.3: порції першої чверті проміжку рахуються skew разів (нерівномірна вартість, той самий результат)"
+                backend:
+                  type: string
+                  enum:
+                    - processes
+                    - ray
+                  default: processes
+                  description: "Д3.2: ray — частини як задачі Ray зі стратегією SPREAD на кількох вузлах (лише mode=local, schedule=static)"
                 function:
                   type: string
                   enum:
@@ -463,6 +498,113 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/overbooking:
+    post:
+      operationId: overbooking
+      summary: "Д2.1: Монте-Карло неявок для вибору овербукінгу; еталон — біноміальна формула"
+      description: |
+        Для k = capacity … capacity + max_extra записів моделюється n днів (кожен пацієнт приходить з імовірністю
+        1 − no_show). Оцінки P(S_k > capacity), E[перенесених], E[простою слотів] порівнюються з біноміальною формулою;
+        `recommended_bookings` — найбільше k з ризиком ≤ risk. Результат не залежить від workers (зерно блоку вибірок).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                capacity:
+                  type: integer
+                  minimum: 1
+                  maximum: 64
+                  default: 24
+                no_show:
+                  type: number
+                  minimum: 0
+                  exclusiveMaximum: 1
+                  default: 0.15
+                max_extra:
+                  type: integer
+                  minimum: 0
+                  maximum: 32
+                  default: 8
+                risk:
+                  type: number
+                  exclusiveMinimum: 0
+                  exclusiveMaximum: 1
+                  default: 0.05
+                n:
+                  type: integer
+                  minimum: 1000
+                  maximum: 5000000
+                  default: 200000
+                workers:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+                  default: 4
+                seed:
+                  type: integer
+                  minimum: 0
+                  default: 7
+                start_method:
+                  type: string
+                  enum:
+                    - forkserver
+                    - fork
+                    - spawn
+            examples:
+              normal:
+                value:
+                  capacity: 24
+                  no_show: 0.15
+                  n: 200000
+                  workers: 4
+      responses:
+        "200":
+          description: Оцінки Монте-Карло, еталон і рекомендований овербукінг
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - recommended_bookings
+                  - levels
+                properties:
+                  recommended_bookings:
+                    type: integer
+                  all_within_4_sigma:
+                    type: boolean
+                  wall_s:
+                    type: number
+                  workers:
+                    type: integer
+                  levels:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        booked:
+                          type: integer
+                        monte_carlo:
+                          type: object
+                          additionalProperties:
+                            type: number
+                        exact:
+                          type: object
+                          additionalProperties:
+                            type: number
+                        sigma:
+                          type: number
+                        within_4_sigma:
+                          type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/histogram:
     get:
       operationId: getHistogram
@@ -1548,7 +1690,7 @@ components:
           type:
             - string
             - "null"
-          description: rejected — no-free-slots, day-closed, patient-already-booked або policy-invalid; failed — тип помилки
+          description: rejected — no-free-slots, day-past, day-closed, patient-already-booked або policy-invalid; failed — тип помилки
         received_at:
           type: string
           format: date-time

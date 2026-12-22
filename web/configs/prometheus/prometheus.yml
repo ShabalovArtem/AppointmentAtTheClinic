@@ -13,3 +13,13 @@ scrape_configs:
       - targets:
           - "gateway-a:8000"
           - "gateway-b:8000"
+  # DPC services, when started together from the root compose.yaml (otherwise these targets are just "down")
+  - job_name: api
+    metrics_path: /metrics/prom
+    static_configs:
+      - targets:
+          - "api:8000"
+  - job_name: ray
+    static_configs:
+      - targets:
+          - "ray-head:8080"

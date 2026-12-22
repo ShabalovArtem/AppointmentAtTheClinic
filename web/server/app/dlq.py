@@ -23,18 +23,25 @@ TARGET = "domain-events"
 
 
 async def _drain(consumer: AIOKafkaConsumer, on_record) -> int:
-    """Читає, доки нових повідомлень немає 2 с (після призначення розділів)."""
+    """Читає до кінця карантину на момент старту (після призначення розділів).
+
+    Зіпсоване повідомлення після replay одразу знову потрапляє в карантин: без цієї межі replay
+    читав би його по колу нескінченно.
+    """
     deadline = time.monotonic() + 15
     while not consumer.assignment() and time.monotonic() < deadline:
         await consumer.getmany(timeout_ms=200)  # поштовх до приєднання до групи
-    count, quiet = 0, 0
-    while quiet < 2:
+    if not consumer.assignment():
+        raise SystemExit("no partitions assigned")
+    ends = await consumer.end_offsets(consumer.assignment())
+    count = 0
+    while any([await consumer.position(tp) < end for tp, end in ends.items()]):
         batch = await consumer.getmany(timeout_ms=1000)
-        records = [r for part in batch.values() for r in part]
-        quiet = 0 if records else quiet + 1
-        for record in records:
-            await on_record(record)
-            count += 1
+        for tp, records in batch.items():
+            for record in records:
+                if record.offset < ends[tp]:
+                    await on_record(record)
+                    count += 1
     return count
 
 

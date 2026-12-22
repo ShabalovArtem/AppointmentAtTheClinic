@@ -1,4 +1,4 @@
-"""The `api` process: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+"""The `api` process: `python -m app.serve` (uvicorn with the drain phase of D1.4).
 
 Where each lab plugs in (item numbers of the guide):
   TODO (O1.1-O1.5, D1.4) the receiver route of your card (202), the bounded queue and
@@ -33,7 +33,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
     yield
 
-    await booking.stop()  # stop accepting (503), process what was accepted, then stop the workers
+    await booking.stop()  # the queue is already drained by serve.py (D1.4); stops the workers
     await db.close_pool()
     log("api.stopped")
 

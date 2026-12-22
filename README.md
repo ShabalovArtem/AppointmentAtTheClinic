@@ -53,6 +53,14 @@ stateDiagram-v2
 
 Правила 1–2 перевіряє база (`take_slots()`, частковий унікальний індекс), тож вони однакові для обох каналів.
 
+**Часові правила** (функції бази в [014](migrations/014_visit_time_rules.sql), дослід 7.42)
+
+- Запис на день, що минув за датою в зоні клініки, відхиляється (`day-past`) в обох каналах.
+- Скасування підтвердженого запису менш ніж за 2 год до прийому – штраф 20 % вартості; рівно за 2 год – без штрафу.
+  Утримання `held`, закриття дня й відмова страхової – без штрафу.
+- Затримка лікаря (`POST /v1/doctor-days/{id}/delay`, [delays.py](web/server/app/delays.py)) однією транзакцією зсуває
+  прийом, записує подію `doctor.delayed` і сповіщає пацієнтів з активним записом.
+
 **Точні величини й час.** Гроші зберігаються в цілих копійках (`price_minor`, `UAH`). День прийому – дата в зоні
 `Europe/Kyiv`, моменти – `timestamptz`, у JSON – RFC 3339.
 
@@ -189,6 +197,9 @@ python -m http.server 8081 --bind 127.0.0.1 --directory frontend             # �
 залежності. Уся платформа запускається командою `docker compose up -d --build`. На Windows, якщо `python` відкриває
 Microsoft Store, використовуйте `py`.
 
+Після перестворення або зупинки шлюзів (`up -d --build`, `stop`) їхні адреси можуть змінитися, а nginx тримає старі:
+WebSocket через :8080 відповідає 502. Виправлення – `docker compose exec nginx nginx -s reload`.
+
 | Що | Адреса |
 |---|---|
 | Сайт / кол-центр | http://localhost:8081/#site, http://localhost:8081/#call-center |
@@ -198,6 +209,8 @@ Microsoft Store, використовуйте `py`.
 | Страхова, Kafka UI, Spark master, etcd | :8090, :8085, :8280, :2379 |
 
 **Демодані.** Пацієнти `patient1` … `patient5` (пароль `patient-pass`), реєстратор `registrar` (`registrar-pass`).
+Дні демоданих – 1–18 червня 2027 (`1202` в id дня – початкова дата, 2 грудня). День на сьогодні для показу штрафу
+й затримки: `docker compose exec -T postgres psql -U app -d app < web/experiments/demo_today.sql`.
 Токен API DPC – `dev-token`. Секретів у репозиторії немає; параметри з типовими значеннями й поясненнями лежать у
 [web/.env.example](web/.env.example) і [DPC/.env.example](DPC/.env.example). Режими дослідів перемикаються змінними,
 наприклад `EXECUTION=local RESOURCE_MODE=unprotected CS_GAP_MS=50 docker compose up -d api`.
@@ -225,6 +238,10 @@ Microsoft Store, використовуйте `py`.
 | О1.3. Контракт (Ядро) | [openapi.yaml](web/openapi.yaml) | Redocly: 0 помилок (`npx @redocly/cli@1.34.5 lint web/openapi.yaml`) |
 | О1.4–О1.6. Операція, курсор, `/health`, журнал | `create_booking`, `list_bookings` у [clinic.py](web/server/app/clinic.py); [middleware.py](web/server/app/middleware.py), [jsonlog.py](web/server/app/jsonlog.py) | 7.1: 24/24 |
 | О1.7, Д1.2. Клієнт іншою мовою (JS) | [frontend/src/site/](frontend/src/site/) | Браузер; 7.5 |
+| Д1.1. Правило за часом | Чисті функції бази з «зараз» у параметрі: `cancel_fee(ціна, прийом, момент)` у [014](migrations/014_visit_time_rules.sql), `doctor_day_is_past(день, зона, зараз)` у [015](migrations/015_time_functions.sql) | 7.43 |
+| Д1.3. Правило RFC як тест | RFC 9110 §15.5.6: `405` має `Allow` з усіма методами ресурсу – `_allowed_methods()` у [problems.py](web/server/app/problems.py); RFC 9457 §3.1.2: `status` = код відповіді | 7.43 |
+| Д1.4. `traceparent` → `trace_id` | [tracecontext.py](web/server/app/tracecontext.py); неправильний заголовок ігнорується, запит виконується | 7.43 |
+| Д1.5. Гроші, точні величини, час | `late_cancel_fee`, `doctor_day_range` – доба `[початок, кінець)`; показ у зоні клініки – [format.js](frontend/src/site/format.js) | 7.43 |
 
 ### Web ЛР2. Конкуренція та повторення запитів
 
@@ -251,6 +268,8 @@ Microsoft Store, використовуйте `py`.
 | О3.2. Доступ до об'єктів (Ядро) | Власник у самому запиті до бази: чужий і відсутній запис – однаковий 404; роль читається на кожен запит | 7.19 |
 | О3.3. Браузерні запити | [origin_guard.py](web/server/app/origin_guard.py): зміна зі стороннього `Origin` – 403 до виконання; CORS без `*` | 7.19, 7.20 |
 | О3.4. Клієнт | [auth.js](frontend/src/site/auth.js), [access.js](frontend/src/site/access.js): токен у `sessionStorage`, екранування | 7.20: 17/17 |
+| Д3.1. JWT і відкликання | `AUTH_TOKENS=jwt`: HS256 `{iss, sub, jti, iat, exp}`, 15 хв – [jwt.py](web/server/app/auth/jwt.py), [sessions.py](web/server/app/auth/sessions.py). Вихід пише `jti` у `revoked_jwt` до `exp` ([017](migrations/017_web_jwt_oidc.sql)), кожен запит перевіряє його за ключем | 7.48: 11/11; з `JWT_REVOCATION=off` токен після виходу діє (200) |
+| Д3.2. Вхід через Keycloak | Authorization Code + PKCE: [oidc.py](web/server/app/auth/oidc.py), [oidc.js](frontend/src/site/oidc.js). Код обмінює сервер із секретом; id_token і access_token перевіряються (RS256 за JWKS, `iss`, `aud`, `exp`, `nonce`); користувач – за `(issuer, sub)`, роль – з `realm_access.roles` | 7.49: 12/12 |
 | Д3.3. Спроби входу | [attempts.py](web/server/app/auth/attempts.py): лічильники в Redis до перевірки пароля | 7.19 |
 
 ### Web ЛР4. Довгі операції, події й зовнішня система
@@ -312,15 +331,21 @@ Microsoft Store, використовуйте `py`.
 | О1.1–О1.3. Приймання, черга, пул (Ядро) | [booking.py](DPC/api/app/booking.py): `asyncio.Queue(maxsize=50)`, 4 обробники; повна черга – `429` до запису в базу | 7.9 |
 | О1.4. Спільний ресурс (Ядро) | `_book_locked`: поліс поза транзакцією, слоти й запис усередині | 7.10: 20 із 20 |
 | О1.5. Час і метрики | `Timing`, `/metrics`: чотири моменти за монотонним годинником | 7.9: p95 `/health` 3,79 мс |
+| Д1.1. Дві моделі виконання | `WORKER_MODEL=asyncio \| threads` (`EXECUTION=local`): корутини або потоки ОС – [thread_workers.py](DPC/api/app/thread_workers.py) | 7.44 |
+| Д1.2. Закон Літтла | [littles_law.py](DPC/experiments/lab1/littles_law.py): L – з `/metrics`, W – з позначок часу | 7.45: розбіжність ≤ 0,3 %, крім майже порожньої черги |
+| Д1.3. Власна черга | [boundedqueue.py](DPC/api/app/boundedqueue.py): м'ютекс і дві умовні змінні; її використовує `WORKER_MODEL=threads` | 7.46: 10/10 |
+| Д1.4. Коректне завершення | [serve.py](DPC/api/app/serve.py): SIGTERM → нові запити `503`, черга доробляється, лише потім закривається слухач | 7.47: 12/12 |
 
 ### DPC ЛР2. Паралельний чисельний розрахунок
 
 | Пункт | Де реалізовано | Перевірка та свідчення |
 |---|---|---|
 | О2.1. Паралельне інтегрування (Ядро) | [compute.py](DPC/api/app/compute.py), [integrate.py](DPC/api/app/integrate.py): p суцільних діапазонів сітки, 1/2/4 процеси | 7.11: похибка ≤ 10⁻¹² |
+| Д2.1. Інший метод: Монте-Карло | `POST /v1/overbooking`, [montecarlo.py](DPC/api/app/montecarlo.py): неявки для вибору овербукінгу, еталон – біноміальна формула; зерно – за блоком вибірок, а не процесом | 7.50: усі k у межах 4σ; похибка ∝ 1/√n проти 1/n² в інтегрування |
 | О2.2, Д2.2, Д2.4. Точність, Річардсон, порядок сумування | `method_error_bound`, `richardson`, `order=naive \| pairwise \| kahan` | 7.11 |
 | О2.3. Прискорення (Ядро) | Поле `timing` у відповіді | 7.12: 3,04 на 4 процесах |
 | О2.4. Спільна сума (Ядро) | `mode=none \| lock \| local` | 7.13: без блокування втрачено 1,3–1,4 % |
+| Д2.3. Динамічний і статичний розподіл | `schedule=static \| dynamic`, `skew`: `run_part_dynamic` у [integrate.py](DPC/api/app/integrate.py) – порції зі спільного лічильника | 7.51: за перекосу динамічний у 2,1 раза швидший |
 | Д2.5–Д2.6. Гістограма, скасування | `GET /v1/histogram`, `DELETE /v1/compute/{id}` | 7.14 |
 
 ### DPC ЛР3. Розподілена обробка в Ray і відновлення
@@ -329,6 +354,9 @@ Microsoft Store, використовуйте `py`.
 |---|---|---|
 | О3.1. Задачі Ray (Ядро) | [ray_tasks.py](DPC/api/app/ray_tasks.py): `max_retries=3`, задача лише публікує ефект | 7.15 |
 | О3.2, Д3.4. Межа задач, повільний приймач | `_ray_dispatcher`: `ray.wait`, `IN_FLIGHT_LIMIT`; `RECEIVER_DELAY_MS` | 7.17: не більше 8 задач |
+| Д3.1. Актори проти задач | `RAY_MODE=tasks \| actors`: `RequestProcessor` у [ray_tasks.py](DPC/api/app/ray_tasks.py) – пул IN_FLIGHT_LIMIT акторів із постійним з'єднанням; `max_restarts`, `max_task_retries` | 7.52: однакова пропускна здатність; після відмови актор перезапущено, ефект один |
+| Д3.2. ЛР2 через Ray на вузлах | `backend=ray`: [ray_compute.py](DPC/api/app/ray_compute.py), задачі SPREAD, лише `mode=local` | 7.53: 4 частини на 4 вузлах, прискорення 3,8 |
+| Д3.3. Ідемпотентність API | Заголовок `Idempotency-Key`: ключ і відбиток тіла в `dpc_idempotency` ([016](migrations/016_dpc_idempotency.sql)) тією самою транзакцією, що й запит – `_persist` у [booking.py](DPC/api/app/booking.py) | 7.54: 4/4 |
 | О3.3. Атомарний приймач (Ядро) | [receiver.py](DPC/api/app/receiver.py), [004_effects.sql](migrations/004_effects.sql) | 7.16: 3/3 |
 | О3.4. Відмова після ефекту (Ядро) | `after_effect_before_ack` | 7.15: ефект один |
 
@@ -424,6 +452,60 @@ python experiments/check_all.py --reset          # --only web | dpc | joint
 | 7.39 | Сумісність (Web О6.2) | `python web/experiments/lab6/compat_check.py` | 8/8: клієнт N 16/16 кроків; подія схеми 1 – новим обробником, схеми 3 – карантин – [compat](web/results/lab6/compat/summary.json) |
 | 7.40 | Коректне завершення (Web О6.3) | `python web/experiments/lab6/shutdown_check.py` | 11/11: `/ready` 503 за 0,33 с; довгий запит 200; 185 запитів через nginx – 0 помилок – [shutdown](web/results/lab6/shutdown/summary.json) |
 | 7.41 | Поступове оновлення (Web О6.4) | `python web/experiments/lab6/rolling_check.py` | 10 568 і 13 138 запитів – 0 технічних помилок (межа 0,5 %); сповіщення без пропусків – [rolling](web/results/lab6/rolling/summary.json) |
+| 7.42 | Часові правила картки (Web + DPC) | `python web/experiments/visit_time_check.py` | 22/22: минулий день, межа 2 год з точністю до секунди, одна подія `doctor.delayed` – [visit-time](web/results/visit-time/summary.json) |
+| 7.43 | Правила часу й грошей, RFC, `traceparent` (Web Д1.1, Д1.3–Д1.5) | `python web/experiments/lab1_extras_check.py` | 14/14: межа 2 год до секунди; доба 23, 24 і 25 год; `trace_id` лише з правильних заголовків – [lab1-extras](web/results/lab1-extras/summary.json) |
+| 7.44 | Дві моделі виконання (DPC Д1.1) | `python DPC/experiments/lab1/models.py --workers 4,64` | Таблиця нижче – [models](DPC/results/lab1/models/summary.json) |
+| 7.45 | Закон Літтла (DPC Д1.2) | `python DPC/experiments/lab1/littles_law.py --rates 4,7,14` (`EXECUTION=local`) | Система: L = 2,08 / 7,78 / 41,6; λW = 2,09 / 7,79 / 41,6; за 14 запитів/с λ – лише прийняті 7,5 – [littles-law](DPC/results/lab1/littles-law/summary.json) |
+| 7.46 | Власна черга (DPC Д1.3) | `python DPC/experiments/lab1/queue_check.py` (без Docker) | 160 000 елементів, 8 × 8 потоків: втрат і повторів 0; очікування без витрат процесора – [own-queue](DPC/results/lab1/own-queue/summary.json) |
+| 7.47 | Завершення після SIGTERM (DPC Д1.4) | `python DPC/experiments/lab1/shutdown_check.py` | 12/12 для обох моделей: 40 прийнятих – 40 `done`, нові – `503`, код виходу 0 – [shutdown](DPC/results/lab1/shutdown/summary.json) |
+| 7.48 | JWT і відкликання (Web Д3.1) | `python web/experiments/lab3/jwt_revocation.py` | 11/11: `off` – після виходу 200; `on` – 401 на app-a і app-b; підробка, `alg=none`, сплилий `exp` – 401 – [jwt](web/results/lab3/jwt/summary.json) |
+| 7.49 | Вхід через Keycloak (Web Д3.2) | `docker compose up -d keycloak`; `python web/experiments/lab3/oidc_login.py` | 12/12: user1 → patient, staff1 → staff; повтор коду, хибний `code_verifier`, чужий `nonce` – 401 – [oidc](web/results/lab3/oidc/summary.json) |
+| 7.50 | Монте-Карло неявок (DPC Д2.1) | `python DPC/experiments/lab2/montecarlo.py` | 24 слоти, 15 % неявок: рекомендовано 25 записів (ризик 1,7 %); 1/2/4 процеси – однакові оцінки – [montecarlo](DPC/results/lab2/montecarlo/summary.json) |
+| 7.51 | Динамічний розподіл (DPC Д2.3) | `python DPC/experiments/lab2/schedule.py` | Таблиця нижче – [schedule](DPC/results/lab2/schedule/summary.json) |
+| 7.52 | Актори й задачі Ray (DPC Д3.1) | `python DPC/experiments/lab3/actors_vs_tasks.py` | Задачі 14,3 / актори 15,1 запиту/с, p95 4,3 / 4,1 с; відмова: 2 доставки, 1 бронювання в обох – [actors-vs-tasks](DPC/results/lab3/actors-vs-tasks/summary.json) |
+| 7.53 | ЛР2 через Ray (DPC Д3.2) | `python DPC/experiments/lab3/ray_compute.py` | Таблиця нижче – [ray-compute](DPC/results/lab3/ray-compute/summary.json) |
+| 7.54 | Ідемпотентність API кол-центру (DPC Д3.3) | `python DPC/experiments/lab3/idempotency_check.py` | 4/4: повтор – 202 з тим самим `id` і `Idempotent-Replayed: true`; інше тіло – 409; 20 одночасних – 1 запит, слот зайнято один раз – [idempotency](DPC/results/lab3/idempotency/summary.json) |
+
+**7.50. Монте-Карло проти інтегрування.** Похибка частки P(S > 24) для k = 26, середня за 5 зерен:
+n = 2·10⁴ / 8·10⁴ / 3,2·10⁵ / 1,28·10⁶ – 2,2·10⁻² / 1,7·10⁻² / 6,0·10⁻³ / 2,5·10⁻³. У 64 рази більше вибірок дають
+у 8,7 раза меншу похибку (1/√n). Серединні прямокутники: учетверо більше вузлів – похибка в 16 разів менша (1/n²).
+Для інтеграла Монте-Карло невигідний; для ймовірностей овербукінгу він дає відповідь без формули й переноситься на
+складніші моделі (неявки, що залежать від лікаря чи дня), де біноміальної формули немає.
+
+**7.51. Розподіл частин.** n = 2·10⁷, 4 процеси, медіана з 3 вимірів.
+
+| Навантаження | static | dynamic, порція 2·10³ | 5·10⁴ | 2·10⁵ | 10⁶ |
+|---|---|---|---|---|---|
+| рівномірне (`skew=1`), с | 1,64 | 1,39 | 1,42 | 1,33 | 1,50 |
+| перша чверть ×8 (`skew=8`), с | 6,69 (дисбаланс 2,84) | 3,05 | 2,87 | 3,14 | 3,35 (дисбаланс 1,17) |
+
+За рівномірної вартості різниця в межах розкиду (0,3 с). За перекосу статичний розподіл віддає дорогу чверть одному
+процесу, а динамічний вирівнює навантаження. Найбільша порція (10⁶) знову погіршує баланс у кінці.
+
+**7.53. ЛР2 на вузлах Ray.** n = 4·10⁷, медіана з 3 вимірів.
+
+| Частин | Ray, с | Прискорення | Вузлів | Процеси одного контейнера, с | Прискорення |
+|---|---|---|---|---|---|
+| 1 | 6,78 | 1,00 | 1 | 6,41 | 1,00 |
+| 2 | 3,21 | 2,11 | 2 | 3,76 | 1,71 |
+| 4 | 1,77 | 3,84 | 4 | 2,39 | 2,69 |
+| 6 | 1,39 | 4,88 | 4 | 2,02 | 3,17 |
+
+Перший виклик p = 1 має 0,7 с накладних витрат (запуск процесу-виконавця Ray), далі – соті частки секунди. Вузли не
+мають спільної пам'яті, тому підтримується лише `mode=local`.
+
+**7.44. Корутини й потоки**: 16 клієнтів по 20 с, повільний виклик 200–800 мс, пул бази – 10 з'єднань.
+
+| Модель | Обробників | Запитів/с | Оброблення p95, мс | `/health` p95, мс | Потоків ОС | Пам'ять, МБ |
+|---|---|---|---|---|---|---|
+| `asyncio` | 4 | 7,6 | 777 | 8,4 | 5 | 78 |
+| `threads` | 4 | 7,7 | 788 | 6,7 | 13 | 80 |
+| `asyncio` | 64 | 120,1 | 804 | 12,4 | 5 | 80 |
+| `threads` | 64 | 119,7 | 802 | 24,2 | 73 | 83 |
+
+Обробник майже весь час чекає страхову, тому пропускна здатність однакова й залежить лише від кількості обробників.
+За 64 потоків `/health` повільніший: цикл подій ділить GIL із потоками. Типовою лишено модель `asyncio`. Попередній
+прогін по 15 с дав для 64 обробників 112 і 96 запитів/с, тож різницю до ~15 % на цьому стенді слід вважати шумом.
 
 **Прискорення (7.12).** n = 2·10⁷, середні прямокутники, медіана з 5 вимірів.
 
@@ -467,6 +549,8 @@ AQE вирівняв частини найкраще. Broadcast найшвидш
 
 **Web**
 
+- Пацієнт записується на день, а не на годину: «момент прийому» – початок прийому лікаря (`opens_at` + затримка). Штраф
+  лише нараховується, оплати в системі немає.
 - Ключ ідемпотентності діє 24 год і лише для створення запису. Зміну захищає `If-Match`. Якщо бюджет запиту
   вичерпався під час `COMMIT`, `503` не означає, що запису немає: справжній результат дасть повтор із тим самим ключем.
 - Outbox доставляє «не менше одного разу», дублікати відсіює `processed_event`. Якщо страхова погодила покриття, а
@@ -482,7 +566,7 @@ AQE вирівняв частини найкраще. Broadcast найшвидш
 
 **DPC**
 
-- Черга й незавершені задачі живуть у пам'яті `api`, тож після аварії запити в черзі лишаються незавершеними.
+- Черга й незавершені задачі живуть у пам'яті `api`. SIGTERM їх не втрачає (Д1.4), але після аварії запити в черзі лишаються незавершеними.
   Стан запусків звіту живе в пам'яті `spark-runner`.
 - Прискорення й перекіс виміряно на 6 ядрах і 10⁷ рядках, результати не переносяться на інше залізо й обсяги.
 - Потік: «рівно один раз» у результаті тримають checkpoint, повторне читання з Kafka й облік `batch_id`.

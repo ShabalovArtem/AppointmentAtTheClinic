@@ -16,9 +16,13 @@
 (блокування рядка doctor_day), у якій перевірка, зміна slots_taken, запис booking і стану запиту.
 RESOURCE_MODE=unprotected — читання без блокування й запис абсолютного значення окремим кроком
 (лише на тестових даних race-unprotected).
+
+Друга модель виконання (Д1.1): WORKER_MODEL=threads - обробники-потоки й власна черга (thread_workers.py, boundedqueue.py).
 """
 
 import asyncio
+import hashlib
+import json
 import random
 import time
 from collections import OrderedDict, deque
@@ -26,12 +30,13 @@ from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
 import psycopg
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, Response
 from psycopg import AsyncConnection
 from pydantic import BaseModel, Field
 
 from . import config, db, metrics
 from .auth import require_token
+from .boundedqueue import BoundedQueue
 from .jsonlog import log
 from .problems import Problem
 
@@ -99,6 +104,9 @@ class Stats:
             name: deque(maxlen=self.SAMPLE) for name in ("queue_wait_ms", "processing_ms", "total_ms", "delivery_wait_ms")
         }
 
+    def change_busy(self, delta: int) -> None:
+        self.busy += delta
+
     def add(self, name: str, value: float | None) -> None:
         if value is not None:
             self.samples[name].append(value)
@@ -118,21 +126,31 @@ def _nearest_rank(ordered: list[float], q: int) -> float | None:
     return ordered[index]
 
 
-queue: asyncio.Queue[Job] | None = None
+queue: asyncio.Queue[Job] | BoundedQueue[Job] | None = None
 stats = Stats()
 timings: OrderedDict[str, Timing] = OrderedDict()
 TIMINGS_MAX = 200_000
 _workers: list[asyncio.Task[None]] = []
+_threads: Any = None  # ThreadWorkers, якщо WORKER_MODEL=threads
 _accepting = False
+_drain_deadline: float | None = None
 
 
 # lifecycle (called from main.lifespan)
 
 
 def start() -> None:
-    global queue, _accepting
-    queue = asyncio.Queue(maxsize=config.QUEUE_CAPACITY)
-    if config.EXECUTION == "ray":  # ЛР3: обробка в задачах Ray, межа незавершених задач IN_FLIGHT_LIMIT
+    global queue, _accepting, _threads
+    threads = config.EXECUTION != "ray" and config.WORKER_MODEL == "threads"
+    queue = BoundedQueue(config.QUEUE_CAPACITY) if threads else asyncio.Queue(maxsize=config.QUEUE_CAPACITY)
+    if threads:  # Д1.1: пул потоків
+        if config.RESOURCE_MODE != "locked":
+            raise RuntimeError("WORKER_MODEL=threads supports only RESOURCE_MODE=locked")
+        from .thread_workers import ThreadWorkers
+
+        _threads = ThreadWorkers(queue, asyncio.get_running_loop())
+        _threads.start()
+    elif config.EXECUTION == "ray":  # ЛР3: обробка в задачах Ray, межа незавершених задач IN_FLIGHT_LIMIT
         _workers.append(asyncio.create_task(_ray_dispatcher(), name="ray-dispatcher"))
     else:  # ЛР1: локальний пул WORKERS обробників
         _workers.extend(asyncio.create_task(_worker(n), name=f"worker-{n}") for n in range(config.WORKERS))
@@ -150,7 +168,9 @@ def start() -> None:
     metrics.gauge("timing_ms", stats.percentiles)
     metrics.gauge("resource_mode", lambda: config.RESOURCE_MODE)
     metrics.gauge("execution", lambda: config.EXECUTION)
+    metrics.gauge("worker_model", lambda: "threads" if threads else "asyncio")
     metrics.gauge("in_flight_limit", lambda: config.IN_FLIGHT_LIMIT)
+    metrics.gauge("ray_mode", lambda: config.RAY_MODE)
     metrics.gauge("ray_in_flight", lambda: stats.busy if config.EXECUTION == "ray" else 0)
     metrics.gauge("ray_submitted", lambda: stats.submitted)
     metrics.gauge("ray_max_in_flight", lambda: stats.max_in_flight)
@@ -160,22 +180,40 @@ def start() -> None:
         workers=config.WORKERS,
         resource_mode=config.RESOURCE_MODE,
         execution=config.EXECUTION,
+        worker_model="threads" if threads else "asyncio",
         in_flight_limit=config.IN_FLIGHT_LIMIT,
     )
 
 
-async def stop() -> None:
-    """Нові запити отримують 503; прийняті обробляються до кінця, потім обробники зупиняються."""
-    global _accepting
-    _accepting = False
-    if queue is not None:
-        left = queue.qsize() + stats.busy
+async def drain() -> None:
+    """Д1.4: нові запити отримують 503, прийняті обробляються до кінця. Викликає serve.py за SIGTERM, поки сервіс
+    ще відповідає; stop() повторює виклик для запиту, що проскочив перевірку _accepting. Межа часу спільна."""
+    global _accepting, _drain_deadline
+    first = _drain_deadline is None
+    if first:
+        _accepting = False
+        _drain_deadline = time.monotonic() + config.DRAIN_TIMEOUT_S
+    if queue is None:
+        return
+    left = queue.qsize() + stats.busy
+    if first or left:
         log("booking.draining", left=left)
-        try:
-            await asyncio.wait_for(queue.join(), timeout=config.DRAIN_TIMEOUT_S)
+    timeout = max(0.0, _drain_deadline - time.monotonic())
+    try:
+        if isinstance(queue, BoundedQueue):
+            await asyncio.to_thread(queue.join, timeout)
+        else:
+            await asyncio.wait_for(queue.join(), timeout)
+        if first or left:
             log("booking.drained", processed=left)
-        except TimeoutError:
-            log("booking.drain_timeout", left=queue.qsize() + stats.busy)
+    except TimeoutError:
+        log("booking.drain_timeout", left=queue.qsize() + stats.busy)
+
+
+async def stop() -> None:
+    await drain()
+    if _threads is not None:
+        await asyncio.to_thread(_threads.stop)
     for task in _workers:
         task.cancel()
     await asyncio.gather(*_workers, return_exceptions=True)
@@ -195,12 +233,51 @@ def _reject_overload() -> NoReturn:
     )
 
 
+class IdempotentReplay(Exception):
+    """Д3.3: ключ уже прийняв запит з тим самим тілом — відповідь містить той самий request_id."""
+
+    def __init__(self, request_id: str) -> None:
+        self.request_id = request_id
+
+
+def _fingerprint(body: BookingCreate) -> str:
+    return hashlib.sha256(json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+async def _stored_key(conn: AsyncConnection, key: str, fingerprint: str) -> str | None:
+    """request_id, прийнятий цим ключем, або None; той самий ключ з іншим тілом — 409."""
+    row = await (
+        await conn.execute("SELECT fingerprint, request_id FROM dpc_idempotency WHERE key = %s", (key,))
+    ).fetchone()
+    if row is None:
+        return None
+    if row["fingerprint"] != fingerprint:
+        raise Problem(409, "idempotency-key-reused", "Idempotency-Key was used with a different body", f"key={key}")
+    return row["request_id"]
+
+
+def _accepted(response: Response, request_id: str, state: str = "queued") -> dict[str, object]:
+    location = f"/v1/booking-requests/{request_id}"
+    response.headers["Location"] = location
+    return {"id": request_id, "state": state, "location": location}
+
+
 @router.post("/booking-requests", status_code=202)
-async def create_booking_request(body: BookingCreate, response: Response) -> dict[str, object]:
+async def create_booking_request(
+    body: BookingCreate,
+    response: Response,
+    idempotency_key: str | None = Header(None, pattern=ID_PATTERN),
+) -> dict[str, object]:
     received = time.monotonic()
     if not _accepting or queue is None:
         stats.rejected_shutdown += 1
         raise Problem(503, "shutting-down", "Service is shutting down", headers={"Retry-After": "5"})
+    fingerprint = _fingerprint(body) if idempotency_key else None
+    if idempotency_key:  # Д3.3: повтор із тим самим ключем не займає місце в черзі
+        async with db.connection() as conn:
+            known = await _stored_key(conn, idempotency_key, fingerprint)
+        if known is not None:
+            return await _replay(response, known)
     if queue.full():
         # Швидка відмова до запиту в базу: під перевантаженням сотні 429 на секунду інакше займали б пул
         # з'єднань і event loop, і /health відповідав би повільно (О1.2). Місце займає лише put_nowait нижче.
@@ -213,15 +290,24 @@ async def create_booking_request(body: BookingCreate, response: Response) -> dic
     except asyncio.QueueFull:
         _reject_overload()
 
-    await _persist(job, body)
+    try:
+        await _persist(job, body, idempotency_key, fingerprint)
+    except IdempotentReplay as replay:  # одночасний дублікат: перший уже зафіксував ключ
+        return await _replay(response, replay.request_id)
     _remember(body.request_id, Timing(received=received))
     stats.accepted += 1
     job.persisted.set()
-    log("booking.accepted", request_id=body.request_id, doctor_day_id=body.doctor_day_id, queue_length=queue.qsize())
+    log("booking.accepted", request_id=body.request_id, doctor_day_id=body.doctor_day_id, queue_length=queue.qsize(),
+        idempotency_key=bool(idempotency_key))
+    return _accepted(response, body.request_id)
 
-    location = f"/v1/booking-requests/{body.request_id}"
-    response.headers["Location"] = location
-    return {"id": body.request_id, "state": "queued", "location": location}
+
+async def _replay(response: Response, request_id: str) -> dict[str, object]:
+    async with db.connection() as conn:
+        row = await (await conn.execute("SELECT state FROM booking_request WHERE id = %s", (request_id,))).fetchone()
+    response.headers["Idempotent-Replayed"] = "true"
+    log("booking.idempotent_replay", request_id=request_id)
+    return _accepted(response, request_id, row["state"] if row else "queued")
 
 
 async def _ensure_day(doctor_day_id: str) -> None:
@@ -231,10 +317,22 @@ async def _ensure_day(doctor_day_id: str) -> None:
         raise Problem(404, "doctor-day-not-found", "Doctor day not found", f"doctor_day_id={doctor_day_id}")
 
 
-async def _persist(job: Job, body: BookingCreate) -> None:
-    """Рядок запиту в базі. Задача вже в черзі: при відмові її позначено скинутою, щоб обробник її пропустив."""
+async def _persist(job: Job, body: BookingCreate, key: str | None = None, fingerprint: str | None = None) -> None:
+    """Рядок запиту (і ключ Д3.3) однією транзакцією. Задача вже в черзі: при відмові її позначено скинутою,
+    щоб обробник її пропустив. Одночасний дублікат ключа чекає на унікальному індексі, доки перший не зафіксує
+    транзакцію, і отримує його request_id."""
     try:
-        async with db.connection() as conn:
+        async with db.connection() as conn, conn.transaction():
+            if key:
+                claimed = await (
+                    await conn.execute(
+                        """INSERT INTO dpc_idempotency (key, fingerprint, request_id) VALUES (%s, %s, %s)
+                           ON CONFLICT (key) DO NOTHING RETURNING key""",
+                        (key, fingerprint, body.request_id),
+                    )
+                ).fetchone()
+                if claimed is None:
+                    raise IdempotentReplay(await _stored_key(conn, key, fingerprint))
             inserted = await (
                 await conn.execute(
                     """INSERT INTO booking_request (id, doctor_day_id, patient_id, slots, state)
@@ -242,14 +340,12 @@ async def _persist(job: Job, body: BookingCreate) -> None:
                     (body.request_id, body.doctor_day_id, body.patient_id, body.slots),
                 )
             ).fetchone()
+            if inserted is None:
+                raise Problem(409, "duplicate-request", "Request id already used", f"request_id={body.request_id}")
     except BaseException:
         job.dropped = True
         job.persisted.set()
         raise
-    if inserted is None:
-        job.dropped = True
-        job.persisted.set()
-        raise Problem(409, "duplicate-request", "Request id already used", f"request_id={body.request_id}")
 
 
 @router.get("/booking-requests/{request_id}")
@@ -375,10 +471,7 @@ async def _process(job: Job, worker: int) -> None:
         timing.started = started
     try:
         async with db.connection() as conn:
-            await conn.execute(
-                "UPDATE booking_request SET state = 'processing', started_at = now() WHERE id = %s",
-                (job.request_id,),
-            )
+            await conn.execute(SET_PROCESSING, (job.request_id,))
 
         # Повільний виклик — поза критичною секцією й без блокування циклу подій.
         policy_ok = await check_policy(job.patient_id)
@@ -399,8 +492,23 @@ async def _process(job: Job, worker: int) -> None:
 async def check_policy(patient_id: str) -> bool:
     """Повільний виклик із картки: перевірка поліса в страховій, SLOW_MIN_MS..SLOW_MAX_MS.
     Імітація: недійсні поліси мають пацієнти з ідентифікатором `invalid-...`."""
-    await asyncio.sleep(random.uniform(config.SLOW_MIN_MS, config.SLOW_MAX_MS) / 1000)
+    await asyncio.sleep(policy_delay_s())
+    return policy_valid(patient_id)
+
+
+def policy_delay_s() -> float:
+    return random.uniform(config.SLOW_MIN_MS, config.SLOW_MAX_MS) / 1000
+
+
+def policy_valid(patient_id: str) -> bool:
     return not patient_id.startswith("invalid-")
+
+
+# Запити SQL, спільні для обох моделей виконання (асинхронної й потокової)
+SET_PROCESSING = "UPDATE booking_request SET state = 'processing', started_at = now() WHERE id = %s"
+SET_STATE = "UPDATE booking_request SET state = %s, reason = %s, finished_at = now() WHERE id = %s"
+LOCK_DAY = "SELECT 1 FROM doctor_day WHERE id = %s FOR UPDATE"
+TAKE_SLOTS = "SELECT take_slots(%s, %s) AS reason"
 
 
 # Web ЛР6: тип прийому (міграція 011) - кол-центр бронює кількість слотів, тип - за нею, як і запасне правило Web.
@@ -419,14 +527,10 @@ async def _book_locked(job: Job) -> None:
     try:
         async with db.connection() as conn, conn.transaction():
             # блокування береться тут, щоб пауза CS_GAP_MS (дослід О1.4) була всередині критичної секції
-            await conn.execute("SELECT 1 FROM doctor_day WHERE id = %s FOR UPDATE", (job.doctor_day_id,))
+            await conn.execute(LOCK_DAY, (job.doctor_day_id,))
             if config.CS_GAP_MS:
                 await asyncio.sleep(config.CS_GAP_MS / 1000)
-            reason = (
-                await (
-                    await conn.execute("SELECT take_slots(%s, %s) AS reason", (job.doctor_day_id, job.slots))
-                ).fetchone()
-            )["reason"]
+            reason = (await (await conn.execute(TAKE_SLOTS, (job.doctor_day_id, job.slots))).fetchone())["reason"]
             if reason is None:
                 await conn.execute(
                     INSERT_BOOKING, (job.request_id, job.request_id, job.patient_id, job.doctor_day_id, job.slots)
@@ -438,7 +542,7 @@ async def _book_locked(job: Job) -> None:
         # (разом із зайнятими слотами) відкочено
         await _finish(job, "rejected", "patient-already-booked")
         return
-    _mark_finished(job, state)  # після фіксації транзакції
+    mark_finished(job, state)  # після фіксації транзакції
 
 
 async def _book_unprotected(job: Job) -> None:
@@ -448,17 +552,19 @@ async def _book_unprotected(job: Job) -> None:
     async with db.connection() as conn:
         day = await (
             await conn.execute(
-                "SELECT slots_total, slots_taken, closed FROM doctor_day WHERE id = %s", (job.doctor_day_id,)
+                """SELECT slots_total, slots_taken, closed, doctor_day_is_past(day, clinic_tz) AS past
+                   FROM doctor_day WHERE id = %s""",
+                (job.doctor_day_id,),
             )
         ).fetchone()
         await conn.commit()
-        reason = "day-closed" if day["closed"] else None
+        reason = "day-past" if day["past"] else "day-closed" if day["closed"] else None
         if reason is None and day["slots_taken"] + job.slots > day["slots_total"]:
             reason = "no-free-slots"
         if reason is not None:
             await _set_state(conn, job, "rejected", reason)
             await conn.commit()
-            _mark_finished(job, "rejected")
+            mark_finished(job, "rejected")
             return
         if config.CS_GAP_MS:
             await asyncio.sleep(config.CS_GAP_MS / 1000)
@@ -475,29 +581,27 @@ async def _book_unprotected(job: Job) -> None:
             await conn.rollback()
             await _set_state(conn, job, "rejected", "patient-already-booked")
             await conn.commit()
-            _mark_finished(job, "rejected")
+            mark_finished(job, "rejected")
             return
-    _mark_finished(job, "done")
+    mark_finished(job, "done")
 
 
 async def _finish(job: Job, state: str, reason: str | None) -> None:
     async with db.connection() as conn:
         await _set_state(conn, job, state, reason)
-    _mark_finished(job, state)
+    mark_finished(job, state)
 
 
 async def _set_state(conn: AsyncConnection, job: Job, state: str, reason: str | None) -> None:
-    await conn.execute(
-        "UPDATE booking_request SET state = %s, reason = %s, finished_at = now() WHERE id = %s",
-        (state, reason, job.request_id),
-    )
+    await conn.execute(SET_STATE, (state, reason, job.request_id))
 
 
-def _mark_finished(job: Job, state: str) -> None:
+def mark_finished(job: Job, state: str) -> None:
     stats.outcomes[state] += 1
     timing = timings.get(job.request_id)
     if timing is not None:
-        timing.finished = time.monotonic()
+        if timing.finished is None:  # потік уже поставив позначку сам, у момент завершення
+            timing.finished = time.monotonic()
         _check_order(timing)
         intervals = timing.intervals_ms()
         for name in ("queue_wait_ms", "processing_ms", "total_ms"):
@@ -535,7 +639,8 @@ def _ray_connect() -> None:
 
 async def _ray_dispatcher() -> None:
     """Подає задачі Ray, доки незавершених менше за IN_FLIGHT_LIMIT (О3.2), і обробляє ПЕРШИЙ готовий
-    результат (ray.wait, num_returns=1), а не в порядку подання. Решта запитів чекає в черзі ЛР1."""
+    результат (ray.wait, num_returns=1), а не в порядку подання. Решта запитів чекає в черзі ЛР1.
+    RAY_MODE=actors (Д3.1): замість задач — пул із IN_FLIGHT_LIMIT акторів, запит іде вільному акторові."""
     import ray
 
     from . import ray_tasks
@@ -543,7 +648,12 @@ async def _ray_dispatcher() -> None:
     assert queue is not None
     await asyncio.to_thread(_ray_connect)
     settings = ray_tasks.task_settings()
-    pending: dict[Any, Job] = {}
+    actors = []
+    if config.RAY_MODE == "actors":
+        actors = [ray_tasks.RequestProcessor.remote(settings) for _ in range(config.IN_FLIGHT_LIMIT)]
+        log("ray.actors_started", actors=len(actors))
+    free = list(range(len(actors)))
+    pending: dict[Any, tuple[Job, int | None]] = {}
     while True:
         try:
             while len(pending) < config.IN_FLIGHT_LIMIT:
@@ -554,14 +664,20 @@ async def _ray_dispatcher() -> None:
                         break
                 else:
                     job = await queue.get()  # незавершених задач немає: чекати роботу без опитування
-                ref = await _ray_submit(job, settings)
+                slot = free.pop() if actors else None
+                ref = await _ray_submit(job, settings, actors[slot] if slot is not None else None)
                 if ref is not None:
-                    pending[ref] = job
+                    pending[ref] = (job, slot)
+                elif slot is not None:
+                    free.append(slot)
             if not pending:
                 continue
             ready, _ = await asyncio.to_thread(ray.wait, list(pending), num_returns=1, timeout=0.05)
             for ref in ready:
-                await _ray_finish(pending.pop(ref), ref)
+                job, slot = pending.pop(ref)
+                if slot is not None:
+                    free.append(slot)
+                await _ray_finish(job, ref)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - диспетчер не має зупинятися
@@ -569,7 +685,7 @@ async def _ray_dispatcher() -> None:
             await asyncio.sleep(0.5)
 
 
-async def _ray_submit(job: Job, settings: dict[str, Any]) -> Any:
+async def _ray_submit(job: Job, settings: dict[str, Any], actor: Any = None) -> Any:
     from . import ray_tasks
 
     assert queue is not None
@@ -582,12 +698,12 @@ async def _ray_submit(job: Job, settings: dict[str, Any]) -> Any:
         timing.started = time.monotonic()
     try:
         async with db.connection() as conn:
-            await conn.execute(
-                "UPDATE booking_request SET state = 'processing', started_at = now() WHERE id = %s", (job.request_id,)
-            )
-        ref = await asyncio.to_thread(
-            ray_tasks.process_request.remote, job.request_id, job.doctor_day_id, job.patient_id, job.slots, settings
-        )
+            await conn.execute(SET_PROCESSING, (job.request_id,))
+        args = (job.request_id, job.doctor_day_id, job.patient_id, job.slots)
+        if actor is not None:  # Д3.1: виклик методу актора
+            ref = await asyncio.to_thread(actor.process.remote, *args)
+        else:
+            ref = await asyncio.to_thread(ray_tasks.process_request.remote, *args, settings)
     except Exception as exc:  # noqa: BLE001
         log("ray.submit_failed", request_id=job.request_id, error=type(exc).__name__)
         await _ray_fail(job, type(exc).__name__)
@@ -606,9 +722,10 @@ async def _ray_finish(job: Job, ref: Any) -> None:
     try:
         result = await asyncio.to_thread(ray.get, ref)
         # рішення вже записав приймач; тут — лише облік часу й лічильників
-        _mark_finished(job, result["decision"])
+        mark_finished(job, result["decision"])
         log("ray.task_done", request_id=job.request_id, decision=result["decision"], duplicate=result["duplicate"],
-            deliveries=result["deliveries"], worker=result["worker"])
+            deliveries=result["deliveries"], worker=result["worker"], mode=config.RAY_MODE,
+            actor_handled=result.get("actor_handled"))
     except Exception as exc:  # noqa: BLE001 - вичерпано повтори або прикладна помилка задачі
         log("ray.task_failed", request_id=job.request_id, error=type(exc).__name__)
         await _ray_fail(job, type(exc).__name__)
@@ -628,6 +745,6 @@ async def _ray_fail(job: Job, reason: str) -> None:
                     (reason, job.request_id),
                 )
             ).fetchone()
-        _mark_finished(job, "failed" if row else "done")
+        mark_finished(job, "failed" if row else "done")
     except Exception:  # noqa: BLE001
         log("booking.state_lost", request_id=job.request_id)

@@ -24,6 +24,7 @@ from . import cleanup
 from . import clinic
 from . import config
 from . import db
+from . import delays
 from . import expiry
 from . import feed
 from . import metrics
@@ -45,6 +46,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     cleanups = [
         asyncio.create_task(cleanup.loop("idempotency", "idempotency_key")),
         asyncio.create_task(cleanup.loop("session", "user_session")),
+        asyncio.create_task(cleanup.loop("revoked_jwt", "revoked_jwt")),  # D3.1: jti after exp is not needed
         asyncio.create_task(expiry.loop()),  # ЛР4: held -> expired після expires_at
         asyncio.create_task(cleanup.loop("ws_ticket", "ws_ticket")),  # ЛР5: невикористані квитки
         asyncio.create_task(feed.trim_loop()),  # Д5.8: строк зберігання стрічки
@@ -82,7 +84,9 @@ app.add_middleware(
 )
 middleware.install(app)  # outermost: preflight requests get X-Request-ID and a log line too
 app.include_router(auth.router)  # login, registration, logout, me
+app.include_router(auth.oidc_router)  # D3.2: login through OpenID Connect (Keycloak)
 app.include_router(clinic.router)  # C02, lab 1: catalog, main operation, list with a cursor
+app.include_router(delays.router)  # C02: doctor.delayed
 app.include_router(operations.router)  # C02, lab 4: coverage check (long operation) and its state
 app.include_router(tickets.router)  # lab 5: one-time ticket for the WebSocket gateway
 app.include_router(feed.router)  # lab 5: notification feed and its head

@@ -6,6 +6,7 @@ import {Problem} from "../core/http.js";
 import {session} from "../core/storage.js";
 import {call, isCurrentAuth, onCall, setToken} from "./api.js";
 import {okHtml, problemHtml} from "./format.js";
+import {finishOidc, startOidc} from "./oidc.js";
 
 let me = null; // {id, login, name, role}
 let onUserChange = () => {};
@@ -90,6 +91,15 @@ $("register-form").onsubmit = async (event) => {
     }
 };
 
+$("oidc-login").onclick = async () => {
+    $("auth-result").innerHTML = "";
+    try {
+        await startOidc();
+    } catch (error) {
+        $("auth-result").innerHTML = problemHtml(error);
+    }
+};
+
 $("show-register").onclick = () => { $("auth-result").innerHTML = ""; showAuth("register"); };
 $("show-login").onclick = () => { $("auth-result").innerHTML = ""; showAuth("login"); };
 
@@ -107,6 +117,16 @@ $("logout").onclick = async () => {
 /** onChange(user | null) — після входу, виходу й відновлення сесії. */
 export async function startAuth(onChange) {
     onUserChange = onChange;
+    try {
+        const data = await finishOidc(); // Д3.2: повернення з Keycloak із кодом
+        if (data) {
+            startSession(data);
+            $("auth-result").innerHTML = okHtml(`<b>Вхід через Keycloak.</b> ${esc(data.user.name)} · ${esc(data.user.login)}`);
+            return;
+        }
+    } catch (error) {
+        $("auth-result").innerHTML = error instanceof Problem ? problemHtml(error) : `<div class="problem-box">${esc(error.message)}</div>`;
+    }
     const token = session.get(TOKEN_KEY);
     if (!token) return applyUser(null);
     setToken(token);

@@ -28,6 +28,19 @@ FLAGS_URL = os.environ.get("FLAGS_URL", "http://localhost:8099")
 OIDC_ISSUER = os.environ.get("OIDC_ISSUER", "http://localhost:8180/realms/project")
 OIDC_INTERNAL_URL = os.environ.get("OIDC_INTERNAL_URL", OIDC_ISSUER)
 CLIENT_ORIGIN = os.environ.get("CLIENT_ORIGIN", "http://localhost:8081")
+# D3.2: OpenID Connect (Keycloak), Authorization Code + PKCE; the code is exchanged by the server with the secret
+OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "web-client")
+OIDC_CLIENT_SECRET = os.environ.get("OIDC_CLIENT_SECRET", "")
+OIDC_REDIRECT_URIS = os.environ.get("OIDC_REDIRECT_URIS", "http://localhost:8081/").split(",")
+
+# D3.1: opaque | jwt - the kind of access token; JWT_REVOCATION=off only for the experiment that shows the problem
+AUTH_TOKENS = os.environ.get("AUTH_TOKENS", "opaque")
+JWT_SECRET = os.environ.get("JWT_SECRET", "")
+JWT_ISSUER = os.environ.get("JWT_ISSUER", "clinic-web")
+JWT_TTL_MIN = int(os.environ.get("JWT_TTL_MIN", 15))
+JWT_REVOCATION = os.environ.get("JWT_REVOCATION", "on") == "on"
+if AUTH_TOKENS == "jwt" and len(JWT_SECRET) < 32:
+    raise RuntimeError("AUTH_TOKENS=jwt needs JWT_SECRET of at least 32 characters")
 
 OTEL_ENABLED = os.environ.get("OTEL_ENABLED", "off") == "on"
 OTEL_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")

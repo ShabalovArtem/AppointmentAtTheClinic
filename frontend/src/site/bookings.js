@@ -41,9 +41,9 @@ export async function loadAllBookings() {
             const active = b.status === "held" || b.status === "confirmed";
             return `<tr>
             <td class="mono">${esc(b.id)}<br><small class="muted">${b.channel === "call-center" ? "кол-центр" : "сайт"}${b.visit_reason ? ` · ${esc(b.visit_reason)}` : ""}</small></td>
-            <td>${esc(b.doctor?.full_name ?? b.doctor_day_id)}<br><small class="muted">${esc(b.doctor?.specialty ?? "")} · ${dayText(b.day)}</small></td>
+            <td>${esc(b.doctor?.full_name ?? b.doctor_day_id)}<br><small class="muted">${esc(b.doctor?.specialty ?? "")} · ${dayText(b.day)}${b.starts_at ? `<br>прийом з ${momentText(b.starts_at, b.clinic_tz)}` : ""}</small></td>
             <td class="num">${esc(b.slots)}${b.visit_type ? `<br><small class="muted">${esc(VISIT_UA[b.visit_type] ?? b.visit_type)}</small>` : ""}</td><td class="num">${money(b.price)}</td>
-            <td>${statusBadge(b.status)}${b.cancel_reason ? `<br><small class="muted">${esc(CANCEL_UA[b.cancel_reason] ?? b.cancel_reason)}</small>` : ""}${b.coverage_id ? `<br><small class="muted">поліс: ${esc(b.coverage_id)}</small>` : ""}</td>
+            <td>${statusBadge(b.status)}${b.cancel_reason ? `<br><small class="muted">${esc(CANCEL_UA[b.cancel_reason] ?? b.cancel_reason)}${b.cancel_fee?.amount_minor ? `<br>штраф ${money(b.cancel_fee)}` : ""}</small>` : ""}${b.coverage_id ? `<br><small class="muted">поліс: ${esc(b.coverage_id)}</small>` : ""}</td>
             <td>${b.status === "held" ? momentText(b.expires_at, b.clinic_tz) : "—"}</td>
             <td>${b.status === "held" && b.channel === "web" ? `<button class="btn" data-coverage="${esc(b.id)}">Перевірити поліс</button><br>` : ""}${active ? `<button class="btn" data-reason="${esc(b.id)}">Причина</button><br>
                 <button class="btn" data-cancel="${esc(b.id)}">Скасувати</button>` : ""}</td></tr>`;
@@ -79,11 +79,21 @@ async function changeReason(id) {
     loadAllBookings();
 }
 
+/** Умови скасування дає сервер; остаточну суму він рахує в момент скасування. Штраф - лише за підтверджений запис. */
+function cancelWarning({status, cancel_policy: policy, clinic_tz: tz} = {}) {
+    if (status !== "confirmed" || !policy) return "";
+    const until = momentText(policy.free_until, tz);
+    return Date.now() > Date.parse(policy.free_until)
+        ? `\n\nДо прийому менш ніж 2 години: штраф ${money(policy.late_fee)}.`
+        : `\n\nБез штрафу — до ${until}, пізніше — ${money(policy.late_fee)}.`;
+}
+
 async function cancelBooking(id) {
-    if (!confirm("Скасувати цей запис? Слоти повернуться в розклад.")) return;
+    if (!confirm(`Скасувати цей запис? Слоти повернуться в розклад.${cancelWarning(bookingsById.get(id))}`)) return;
     try {
-        await call("POST", `/v1/bookings/${encodeURIComponent(id)}/cancel`);
-        $("mine-result").innerHTML = okHtml("<b>200 · Запис скасовано</b>");
+        const {data} = await call("POST", `/v1/bookings/${encodeURIComponent(id)}/cancel`);
+        const fee = data.cancel_fee?.amount_minor ? ` Штраф за пізнє скасування: ${money(data.cancel_fee)}.` : "";
+        $("mine-result").innerHTML = okHtml(`<b>200 · Запис скасовано.</b>${fee}`);
     } catch (error) {
         $("mine-result").innerHTML = problemHtml(error);
     }

@@ -70,6 +70,10 @@ async def join(body: WaitlistCreate, response: Response) -> dict[str, Any]:
     entry_id = f"wl-{uuid.uuid4().hex[:16]}"
     try:
         async with db.connection() as conn:
+            day = await (await conn.execute("SELECT doctor_day_is_past(day, clinic_tz) AS past FROM doctor_day WHERE id = %s",
+                                             (body.doctor_day_id,))).fetchone()
+            if day and day["past"]:
+                raise Problem(409, "day-past", "Doctor day is in the past")
             row = await (await conn.execute(
                 """INSERT INTO waitlist_entry (id, doctor_day_id, patient_id, priority) VALUES (%s, %s, %s, %s)
                    RETURNING *""",
@@ -113,7 +117,7 @@ async def work(doctor_day_id: DayIds = [],  # noqa: B006 - FastAPI копіює 
     scope = """JOIN doctor_day d ON d.id = t.doctor_day_id
                WHERE (cardinality(%(days)s::text[]) = 0 AND NOT d.unprotected_test
                       OR t.doctor_day_id = ANY(%(days)s::text[]))
-                 AND d.slots_taken < d.slots_total"""
+                 AND d.slots_taken < d.slots_total AND NOT doctor_day_is_past(d.day, d.clinic_tz)"""
     has_waiting = ("EXISTS (SELECT 1 FROM waitlist_entry w WHERE w.doctor_day_id = t.doctor_day_id "
                    "AND w.state = 'waiting')")
     has_slot = ("EXISTS (SELECT 1 FROM freed_slot s WHERE s.doctor_day_id = t.doctor_day_id "

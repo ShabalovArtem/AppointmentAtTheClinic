@@ -9,7 +9,8 @@
 Послідовна частина: перевірка параметрів, створення процесів, збирання й об'єднання сум, еталон.
 
 Маршрути: POST /v1/compute (синхронно 200 або асинхронно 202), GET і DELETE /v1/compute/{id} (Д2.6),
-GET /v1/histogram (Д2.5).
+GET /v1/histogram (Д2.5), POST /v1/overbooking (Д2.1, Монте-Карло неявок).
+Параметри: schedule=static|dynamic і skew (Д2.3), backend=processes|ray (Д3.2, частини на вузлах Ray).
 """
 
 import asyncio
@@ -54,6 +55,11 @@ class ComputeRequest(BaseModel):
     T: float = 12.0  # тривалість робочого дня реєстратури, год
     patients: int = Field(400, ge=1)  # пацієнтів за день — для середнього часу в черзі (формула Літтла)
     richardson: bool = False  # Д2.2: додатково розрахунок із 2n і екстраполяція Річардсона
+    # Д2.3: static — один суцільний діапазон на частину; dynamic — частини беруть порції по chunk зі спільного
+    # лічильника. skew > 1 — порції першої чверті проміжку в skew разів дорожчі (нерівномірне навантаження)
+    schedule: Literal["static", "dynamic"] = "static"
+    skew: int = Field(1, ge=1, le=50)
+    backend: Literal["processes", "ray"] = "processes"  # Д3.2: частини — задачі Ray на кількох вузлах
     run_async: bool = Field(False, alias="async")
 
     @model_validator(mode="after")
@@ -62,6 +68,10 @@ class ComputeRequest(BaseModel):
             raise ValueError("b must be greater than a")
         if self.method == "simpson" and self.n % 2:
             raise ValueError("simpson needs an even n")
+        if (self.schedule == "dynamic" or self.backend == "ray") and self.mode != "local":
+            raise ValueError("schedule=dynamic and backend=ray need mode=local: parts share no memory")
+        if self.backend == "ray" and self.schedule != "static":
+            raise ValueError("backend=ray supports schedule=static only")
         return self
 
 
@@ -95,13 +105,21 @@ def _bounds(req: ComputeRequest) -> dict[str, float]:
     return {"method_error_bound": method, "rounding_error_bound": rounding}
 
 
+def _params(req: ComputeRequest, n: int) -> dict[str, Any]:
+    total_units = integrate.units(req.method, n)
+    return {"function": req.function, "amp": req.amp, "T": req.T, "method": req.method, "a": req.a,
+            "h": (req.b - req.a) / n, "mode": req.mode, "order": req.order, "chunk": req.chunk,
+            "affinity": req.affinity, "skew": req.skew, "heavy_end": total_units // 4}
+
+
 def _run(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, Any]:
+    if req.backend == "ray":
+        return _run_ray(req, n, job)
     ctx = mp.get_context(req.start_method)
     total_units = integrate.units(req.method, n)
     workers = min(req.workers, total_units)
-    h = (req.b - req.a) / n
-    params = {"function": req.function, "amp": req.amp, "T": req.T, "method": req.method, "a": req.a, "h": h,
-              "mode": req.mode, "order": req.order, "chunk": req.chunk, "affinity": req.affinity}
+    params = _params(req, n)
+    h = params["h"]
     shared = ctx.Value("d", 0.0) if req.mode == "lock" else ctx.RawValue("d", 0.0)  # none: БЕЗ блокування
     active = ctx.Value("i", workers)
     cancel = ctx.Event()
@@ -112,8 +130,13 @@ def _run(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, A
             cancel.set()
 
     t0 = time.perf_counter()
-    procs = [ctx.Process(target=integrate.run_part, args=(params, k, lo, hi, out, shared, active, cancel), daemon=True)
-             for k, (lo, hi) in enumerate(integrate.split(total_units, workers))]
+    if req.schedule == "dynamic":  # Д2.3: спільний лічильник порцій
+        counter = ctx.Value("q", 0)
+        procs = [ctx.Process(target=integrate.run_part_dynamic, args=(params, k, total_units, counter, out, active,
+                                                                     cancel), daemon=True) for k in range(workers)]
+    else:
+        procs = [ctx.Process(target=integrate.run_part, args=(params, k, lo, hi, out, shared, active, cancel),
+                             daemon=True) for k, (lo, hi) in enumerate(integrate.split(total_units, workers))]
     for p in procs:
         p.start()
     t_started = time.perf_counter()
@@ -128,9 +151,55 @@ def _run(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, A
             "lost_update": lost, "timing": timing, "joined_s": round(t_joined - t0, 6)}
 
 
+def _run_ray(req: ComputeRequest, n: int, job: dict[str, Any] | None) -> dict[str, Any]:
+    """Д3.2: частини — задачі Ray (SPREAD по вузлах); локальні суми об'єднуються в порядку номерів частин."""
+    import ray
+
+    from . import ray_compute, ray_tasks
+
+    ray_tasks.connect()
+    total_units = integrate.units(req.method, n)
+    workers = min(req.workers, total_units)
+    params = _params(req, n)
+    t0 = time.perf_counter()
+    refs = [ray_compute.integrate_part.remote(params, k, lo, hi)
+            for k, (lo, hi) in enumerate(integrate.split(total_units, workers))]
+    if job is not None:
+        job["parts"] = workers
+    pending, cancelled = list(refs), False
+    while pending:
+        _, pending = ray.wait(pending, num_returns=len(pending), timeout=0.2)
+        if job is not None and job.get("cancel_requested") and pending:
+            for ref in pending:
+                ray.cancel(ref, force=True)
+            cancelled = True
+            break
+    if cancelled:
+        return {"value": 0.0, "cancelled": True, "workers": workers, "lost_update": None, "timing": {}}
+    parts = sorted(ray.get(refs), key=lambda r: r["k"])
+    s, _ = _merge(req, parts, 0.0, params["h"])
+    wall = time.perf_counter() - t0
+    timing = {"wall_s": round(wall, 6), "compute_s": round(max(r["compute_s"] for r in parts), 6),
+              "overhead_s": round(wall - max(r["compute_s"] for r in parts), 6),
+              "nodes": len({r["node"] for r in parts}),
+              "parts": [{"k": r["k"], "units": r["hi"] - r["lo"], "node": r["node"], "host": r["host"],
+                         "compute_s": round(r["compute_s"], 6)} for r in parts]}
+    return {"value": s * params["h"], "cancelled": False, "workers": workers, "lost_update": None, "timing": timing}
+
+
 def _merge(req: ComputeRequest, parts: list[dict[str, Any]], shared: float,
            h: float) -> tuple[float, dict[str, float] | None]:
     """Сума без множника h і, для спільної суми, облік втрачених оновлень (О2.4)."""
+    if req.schedule == "dynamic":  # порції в порядку номерів, хоч би яка частина їх узяла
+        taken = [s for _, s in sorted(x for r in parts for x in r["taken"])]
+        if req.order == "kahan":
+            return integrate.kahan_sum(taken), None
+        if req.order == "pairwise":
+            return integrate.pairwise(taken), None
+        s = 0.0
+        for x in taken:
+            s += x
+        return s, None
     if req.mode == "local":
         if req.order == "naive":
             s = 0.0
@@ -310,6 +379,78 @@ def _histogram(n: int, workers: int, seed: int, start_method: str) -> dict[str, 
                 "wall_s": round(time.perf_counter() - t0, 6), "total": sum(merged.values())}
     finally:
         _run_lock.release()
+
+
+class OverbookingRequest(BaseModel):
+    """Д2.1: Монте-Карло неявок; еталон — біноміальна формула (montecarlo.exact)."""
+    model_config = ConfigDict(extra="forbid")
+
+    capacity: int = Field(24, ge=1, le=64)  # слотів у дні лікаря
+    no_show: float = Field(0.15, ge=0.0, lt=1.0)  # частка неявок (звіт ЛР4 дає її за лікарями)
+    max_extra: int = Field(8, ge=0, le=32)  # скільки записів понад місткість розглянути
+    risk: float = Field(0.05, gt=0.0, lt=1.0)  # допустима ймовірність, що слоту не вистачить
+    n: int = Field(200_000, ge=1_000, le=5_000_000)  # кількість змодельованих днів
+    workers: int = Field(4, ge=1, le=16)
+    seed: int = Field(7, ge=0, le=2 ** 31)
+    start_method: Literal["forkserver", "fork", "spawn"] = Field(default_factory=lambda: config.COMPUTE_START_METHOD)
+
+
+def _overbooking(req: OverbookingRequest) -> dict[str, Any]:
+    from . import montecarlo
+
+    if not _run_lock.acquire(timeout=HISTOGRAM_WAIT_S):
+        raise _busy()
+    try:
+        ctx = mp.get_context(req.start_method)
+        blocks = -(-req.n // montecarlo.BLOCK)
+        workers = min(req.workers, blocks)
+        p = 1.0 - req.no_show
+        out = ctx.Queue()
+        t0 = time.perf_counter()
+        procs = [ctx.Process(target=montecarlo.simulate_blocks,
+                             args=(req.capacity, req.max_extra, p, req.n, req.seed, lo, hi, out), daemon=True)
+                 for lo, hi in integrate.split(blocks, workers)]
+        for proc in procs:
+            proc.start()
+        try:
+            parts = [out.get(timeout=HISTOGRAM_PART_S) for _ in procs]
+        except queue.Empty:
+            for proc in procs:
+                proc.terminate()
+            raise _busy() from None
+        for proc in procs:
+            proc.join()
+        wall = time.perf_counter() - t0
+    finally:
+        _run_lock.release()
+
+    rows, recommended, all_within = [], req.capacity, True
+    for e in range(req.max_extra + 1):
+        k = req.capacity + e
+        over = sum(r["over"][e] for r in parts)
+        mc = {"p_overflow": over / req.n, "expected_bumped": sum(r["bumped"][e] for r in parts) / req.n,
+              "expected_idle": sum(r["idle"][e] for r in parts) / req.n}
+        ref = montecarlo.exact(req.capacity, k, p)
+        # стандартна похибка частки: sqrt(p(1 − p)/n); розбіжність понад 4σ — підозра на помилку
+        sigma = math.sqrt(ref["p_overflow"] * (1 - ref["p_overflow"]) / req.n)
+        within = abs(mc["p_overflow"] - ref["p_overflow"]) <= 4 * sigma + 1e-12
+        all_within &= within
+        if ref["p_overflow"] <= req.risk:
+            recommended = k
+        rows.append({"booked": k, "monte_carlo": mc, "exact": ref, "sigma": sigma,
+                     "abs_error": abs(mc["p_overflow"] - ref["p_overflow"]), "within_4_sigma": within})
+    log("overbooking.done", n=req.n, workers=workers, wall_s=round(wall, 6), recommended=recommended)
+    return {"capacity": req.capacity, "no_show": req.no_show, "risk": req.risk, "n": req.n, "workers": workers,
+            "seed": req.seed, "recommended_bookings": recommended, "all_within_4_sigma": all_within,
+            "wall_s": round(wall, 6), "parts": [{"blocks": r["b_hi"] - r["b_lo"], "samples": r["samples"],
+                                                 "compute_s": round(r["t_done"] - r["t_ready"], 6)} for r in parts],
+            "levels": rows}
+
+
+@router.post("/overbooking")
+async def overbooking(req: OverbookingRequest) -> dict[str, Any]:
+    """Д2.1: скільки записів приймати на день, щоб ризик нестачі слотів не перевищив risk."""
+    return await asyncio.to_thread(_overbooking, req)
 
 
 @router.get("/histogram")

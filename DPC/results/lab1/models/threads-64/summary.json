@@ -1,0 +1,132 @@
+{
+  "params": {
+    "clients": 16,
+    "seconds": 20.0,
+    "doctor_day": "dd-main",
+    "queue_capacity": 50,
+    "workers": 64
+  },
+  "load_seconds": 20.1,
+  "submits": 5508,
+  "statuses": {
+    "202": 2456,
+    "429": 3052
+  },
+  "all_429_have_retry_after": true,
+  "refused_checked": 500,
+  "refused_found_in_system": 0,
+  "max_queue_length": 50,
+  "max_processing": 64,
+  "health": {
+    "n": 338,
+    "errors": 0,
+    "p50_ms": 6.16,
+    "p95_ms": 24.19,
+    "p99_ms": 32.56,
+    "max_ms": 50.21
+  },
+  "accepted_final_states": {
+    "done": 2456
+  },
+  "timing_this_run_ms": {
+    "queue_wait_ms": {
+      "n": 2456,
+      "p50": 411.0,
+      "p95": 504.8,
+      "p99": 575.3
+    },
+    "processing_ms": {
+      "n": 2456,
+      "p50": 525.0,
+      "p95": 802.4,
+      "p99": 900.2
+    },
+    "total_ms": {
+      "n": 2456,
+      "p50": 937.1,
+      "p95": 1231.0,
+      "p99": 1366.3
+    },
+    "delivery_wait_ms": {
+      "n": 2456,
+      "p50": 15839.4,
+      "p95": 20565.6,
+      "p99": 21104.9
+    }
+  },
+  "server_metrics_after": {
+    "uptime_s": 33.2,
+    "latency_ms": {
+      "p50": 2.2,
+      "p95": 3.2,
+      "p99": 4.3
+    },
+    "in_flight": 1,
+    "responses": {
+      "200": 2877,
+      "202": 2456,
+      "404": 500,
+      "429": 3052
+    },
+    "queue_length": 0,
+    "queue_capacity": 50,
+    "workers": 64,
+    "processing": 0,
+    "accepted": 2456,
+    "rejected": 3052,
+    "rejected_shutdown": 0,
+    "outcomes": {
+      "done": 2456,
+      "rejected": 0,
+      "failed": 0
+    },
+    "timing_order_violations": 0,
+    "timing_ms": {
+      "queue_wait_ms": {
+        "n": 2000,
+        "p50": 409.6,
+        "p95": 489.2,
+        "p99": 556.2
+      },
+      "processing_ms": {
+        "n": 2000,
+        "p50": 522.2,
+        "p95": 793.4,
+        "p99": 856.4
+      },
+      "total_ms": {
+        "n": 2000,
+        "p50": 938.3,
+        "p95": 1216.2,
+        "p99": 1319.9
+      },
+      "delivery_wait_ms": {
+        "n": 2000,
+        "p50": 14859.8,
+        "p95": 18729.8,
+        "p99": 19184.3
+      }
+    },
+    "resource_mode": "locked",
+    "execution": "local",
+    "worker_model": "threads",
+    "in_flight_limit": 4,
+    "ray_in_flight": 0,
+    "ray_submitted": 0,
+    "ray_max_in_flight": 0
+  },
+  "resource_after": {
+    "id": "dd-main",
+    "doctor_id": "doc-1",
+    "specialty": "терапевт",
+    "day": "2027-06-01",
+    "slots_total": 100000,
+    "slots_taken": 11025,
+    "slots_free": 88975,
+    "closed": false,
+    "booked": 11025,
+    "bookings": 11021,
+    "web_bookings": 0,
+    "invariant_ok": true
+  }
+}

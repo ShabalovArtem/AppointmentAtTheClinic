@@ -6,7 +6,7 @@
 
 УВАГА: --reset скидає дані сайту (web/experiments/reset_web.sql) і тестові дні дослідів; без нього скрипт нічого
 не запускає. Результати пишуться у тимчасовий каталог, а не у web/results і DPC/results.
-Вимірювальні досліди (speedup, accuracy, backpressure, compare, explain, skew) сюди не входять: це не перевірки «так/ні».
+Вимірювальні досліди (models, speedup, accuracy, backpressure, compare, explain, skew) сюди не входять: це не перевірки «так/ні».
 """
 
 import argparse
@@ -43,7 +43,9 @@ def steps(out: Path) -> list[Step]:
     race = [f"{DPC}/lab1/race.py", "--doctor-day"]
     return [
         Step("web", "ЛР1", [f"{WEB}/lab1_check.py", *o("w1")], [RESET_WEB]),
+        Step("web", "Д1.1, Д1.3-Д1.5", [f"{WEB}/lab1_extras_check.py", *o("w1x")]),
         Step("web", "маршрути картки, Д2.4, Д2.5", [f"{WEB}/card_routes_check.py", *o("wc")], [RESET_WEB]),
+        Step("web", "часові правила картки", [f"{WEB}/visit_time_check.py", *o("wvt")], [RESET_WEB]),
         Step("web", "О2.1 protected", [f"{WEB}/lab2/race.py", *o("wr1")], [RESET_WEB]),
         Step("web", "О2.1 conditional", [f"{WEB}/lab2/race.py", "--mode", "conditional", *o("wr2")]),
         Step("web", "О2.1 без захисту", [f"{WEB}/lab2/race.py", "--mode", "unprotected", "--gap-ms", "50", *o("wr3")]),
@@ -55,6 +57,8 @@ def steps(out: Path) -> list[Step]:
         Step("web", "скасування і закриття дня", [f"{WEB}/cancel_close_race.py", "--rounds", "5", *o("wcc")]),
         Step("web", "О3.1-О3.3, Д3.3", [f"{WEB}/lab3/access_check.py", *o("w3")]),
         Step("web", "О3.4 (браузер)", [f"{WEB}/lab3/client_access.py", *o("w3b")], needs="playwright"),
+        Step("web", "Д3.1", [f"{WEB}/lab3/jwt_revocation.py"]),
+        Step("web", "Д3.2", [f"{WEB}/lab3/oidc_login.py"]),
         Step("web", "О4.1-О4.3, Д4.1", [f"{WEB}/lab4/operation_check.py", *o("w4")], [RESET_WEB]),
         Step("web", "О4.4", [f"{WEB}/lab4/faults_check.py", *o("w4f")]),
         Step("web", "Д4.4", [f"{WEB}/lab4/quarantine_check.py", *o("w4q")]),
@@ -68,12 +72,22 @@ def steps(out: Path) -> list[Step]:
         Step("web", "О6.1 клієнт (браузер)", [f"{WEB}/lab6/client_visit_types.py", *o("w6b")], needs="playwright"),
         Step("web", "О6.4", [f"{WEB}/lab6/rolling_check.py", *o("w6r")]),
         Step("dpc", "О1.2, О1.3, О1.5", [f"{DPC}/lab1/queue_full.py", "--clients", "16", "--seconds", "30", *o("dq")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
+        Step("dpc", "Д1.2", [f"{DPC}/lab1/littles_law.py", *o("dl")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
+        Step("dpc", "Д1.3", [f"{DPC}/lab1/queue_check.py", *o("dqc")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
         Step("dpc", "О1.4 із захистом", [*race, "race-locked", *o("dr1")], [RESET_RACE], LOCAL),
         Step("dpc", "О1.4 без захисту", [*race, "race-unprotected", *o("dr2")], [RESET_RACE],
              LOCAL | {"RESOURCE_MODE": "unprotected"}, expected=1),
+        Step("dpc", "О1.4 із захистом, потоки (Д1.1)", [*race, "race-locked", *o("dr3")], [RESET_RACE],
+             LOCAL | {"WORKER_MODEL": "threads"}),
+        Step("dpc", "Д1.4", [f"{DPC}/lab1/shutdown_check.py", *o("dsd")]),
         Step("dpc", "О2.1", [f"{DPC}/lab2/correctness.py"]),
         Step("dpc", "О2.4", [f"{DPC}/lab2/shared_sum.py"]),
         Step("dpc", "Д2.5, Д2.6", [f"{DPC}/lab2/extras.py"]),
+        Step("dpc", "Д2.1", [f"{DPC}/lab2/montecarlo.py"]),
+        Step("dpc", "Д2.3", [f"{DPC}/lab2/schedule.py"]),
+        Step("dpc", "Д3.2", [f"{DPC}/lab3/ray_compute.py"]),
+        Step("dpc", "Д3.3", [f"{DPC}/lab3/idempotency_check.py"]),
+        Step("dpc", "Д3.1", [f"{DPC}/lab3/actors_vs_tasks.py"]),
         Step("dpc", "О3.1, О3.4", [f"{DPC}/lab3/fault.py"]),
         Step("dpc", "О3.3", [f"{DPC}/lab3/receiver_check.py"]),
         Step("dpc", "О4.2, О4.3, Д4.2, Д4.3", [f"{DPC}/lab4/report_check.py"]),

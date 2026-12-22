@@ -1,0 +1,123 @@
+{
+  "checks": [
+    {
+      "mode": "off",
+      "check": "вхід видає JWT HS256 із sub, jti, exp; строк 15 хв",
+      "ok": true,
+      "evidence": {
+        "header": {
+          "alg": "HS256",
+          "typ": "JWT"
+        },
+        "claims": {
+          "iss": "clinic-web",
+          "sub": "p-1001",
+          "jti": "QJE-uqfUBD-7nYT5FdnVJQ",
+          "iat": 1797939126,
+          "exp": 1797940026
+        }
+      }
+    },
+    {
+      "mode": "off",
+      "check": "токен діє на app-a і app-b",
+      "ok": true,
+      "evidence": null
+    },
+    {
+      "mode": "off",
+      "check": "квиток WebSocket за JWT видається (201)",
+      "ok": true,
+      "evidence": 201
+    },
+    {
+      "mode": "off",
+      "check": "ПРОБЛЕМА: після виходу старий токен ще діє (200) до exp",
+      "ok": true,
+      "evidence": {
+        "logout": 204,
+        "after_logout": {
+          "app-a": 200,
+          "app-b": 200
+        },
+        "seconds_left": 900
+      }
+    },
+    {
+      "mode": "off",
+      "check": "змінений sub, alg=none і сплилий exp — 401; незмінений — 200",
+      "ok": true,
+      "evidence": {
+        "forged_sub": 401,
+        "alg_none": 401,
+        "expired": 401,
+        "untouched": 200
+      }
+    },
+    {
+      "mode": "on",
+      "check": "вхід видає JWT HS256 із sub, jti, exp; строк 15 хв",
+      "ok": true,
+      "evidence": {
+        "header": {
+          "alg": "HS256",
+          "typ": "JWT"
+        },
+        "claims": {
+          "iss": "clinic-web",
+          "sub": "p-1001",
+          "jti": "J-oEgnFidwim-L3C1xJ0bA",
+          "iat": 1797939134,
+          "exp": 1797940034
+        }
+      }
+    },
+    {
+      "mode": "on",
+      "check": "токен діє на app-a і app-b",
+      "ok": true,
+      "evidence": null
+    },
+    {
+      "mode": "on",
+      "check": "квиток WebSocket за JWT видається (201)",
+      "ok": true,
+      "evidence": 201
+    },
+    {
+      "mode": "on",
+      "check": "після виходу старий токен відхилено (401) на обох екземплярах",
+      "ok": true,
+      "evidence": {
+        "logout": 204,
+        "after_logout": {
+          "app-a": 401,
+          "app-b": 401
+        }
+      }
+    },
+    {
+      "mode": "on",
+      "check": "jti у revoked_jwt лише до exp токена",
+      "ok": true,
+      "evidence": {
+        "revoked_expires_at": "1797940034",
+        "exp": 1797940034
+      }
+    },
+    {
+      "mode": "on",
+      "check": "змінений sub, alg=none і сплилий exp — 401; незмінений — 200",
+      "ok": true,
+      "evidence": {
+        "forged_sub": 401,
+        "alg_none": 401,
+        "expired": 401,
+        "untouched": 200
+      }
+    }
+  ],
+  "ok": true,
+  "passed": 11,
+  "total": 11
+}

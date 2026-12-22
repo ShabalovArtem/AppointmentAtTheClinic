@@ -8,9 +8,12 @@
   passwords.py     облікові записи й перевірка пароля
   sessions.py      відкриття, пошук і знищення сесії
   attempts.py      обмеження спроб входу (Д3.3)
+  jwt.py           JWT HS256 (Д3.1) і перевірка RS256 токенів провайдера (Д3.2)
+  oidc.py          вхід через OpenID Connect, Keycloak (Д3.2)
 """
 
 from .dependencies import Staff, User
+from .oidc import router as oidc_router
 from .routes import router
 
-__all__ = ["Staff", "User", "router"]
+__all__ = ["Staff", "User", "oidc_router", "router"]

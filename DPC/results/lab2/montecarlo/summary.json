@@ -1,0 +1,150 @@
+{
+  "correctness": {
+    "capacity": 24,
+    "no_show": 0.15,
+    "risk": 0.05,
+    "n": 200000,
+    "recommended_bookings": 25,
+    "all_within_4_sigma": true,
+    "same_for_1_2_4_workers": true,
+    "wall_s": {
+      "1": 1.07391,
+      "2": 0.769494,
+      "4": 0.714379
+    },
+    "levels": [
+      {
+        "booked": 24,
+        "mc": 0.0,
+        "exact": 0.0,
+        "sigma": 0.0,
+        "expected_bumped_mc": 0.0,
+        "expected_bumped_exact": 0.0,
+        "expected_idle_exact": 3.6000000000000005
+      },
+      {
+        "booked": 25,
+        "mc": 0.017055,
+        "exact": 0.017197809852207896,
+        "sigma": 0.000290706425698635,
+        "expected_bumped_mc": 0.017055,
+        "expected_bumped_exact": 0.017197809852207896,
+        "expected_idle_exact": 2.7671978098522083
+      },
+      {
+        "booked": 26,
+        "mc": 0.081195,
+        "exact": 0.08168959679798751,
+        "sigma": 0.0006124394115868514,
+        "expected_bumped_mc": 0.09579,
+        "expected_bumped_exact": 0.09630773517236423,
+        "expected_idle_exact": 1.9963077351723646
+      },
+      {
+        "booked": 27,
+        "mc": 0.206355,
+        "exact": 0.2074485813422578,
+        "sigma": 0.000906679842726589,
+        "expected_bumped_mc": 0.28964,
+        "expected_bumped_exact": 0.2915028769949239,
+        "expected_idle_exact": 1.3415028769949244
+      },
+      {
+        "booked": 28,
+        "mc": 0.376535,
+        "exact": 0.3772232104770227,
+        "sigma": 0.0010838031646808162,
+        "expected_bumped_mc": 0.63543,
+        "expected_bumped_exact": 0.637608800270608,
+        "expected_idle_exact": 0.8376088002706085
+      },
+      {
+        "booked": 29,
+        "mc": 0.555045,
+        "exact": 0.5554865710685258,
+        "sigma": 0.00111112834639176,
+        "expected_bumped_mc": 1.135415,
+        "expected_bumped_exact": 1.1365118897675803,
+        "expected_idle_exact": 0.4865118897675809
+      },
+      {
+        "booked": 30,
+        "mc": 0.71005,
+        "exact": 0.7105756947831335,
+        "sigma": 0.0010140460462094425,
+        "expected_bumped_mc": 1.761475,
+        "expected_bumped_exact": 1.7637645988904351,
+        "expected_idle_exact": 0.26376459889043563
+      },
+      {
+        "booked": 31,
+        "mc": 0.825415,
+        "exact": 0.8268925375690894,
+        "sigma": 0.0008459942933662184,
+        "expected_bumped_mc": 2.48033,
+        "expected_bumped_exact": 2.4840707822420547,
+        "expected_idle_exact": 0.13407078224205507
+      },
+      {
+        "booked": 32,
+        "mc": 0.90364,
+        "exact": 0.9041601545626173,
+        "sigma": 0.0006582346445756302,
+        "expected_bumped_mc": 3.26032,
+        "expected_bumped_exact": 3.264197056169308,
+        "expected_idle_exact": 0.06419705616930893
+      }
+    ]
+  },
+  "convergence": {
+    "monte_carlo_k_plus_2": [
+      {
+        "n": 20000,
+        "mean_rel_error": 0.02169285575964742,
+        "wall_s": 0.552415
+      },
+      {
+        "n": 80000,
+        "mean_rel_error": 0.01712264444965348,
+        "wall_s": 0.613056,
+        "ratio_vs_prev": 1.2669103667620936
+      },
+      {
+        "n": 320000,
+        "mean_rel_error": 0.0060237858881758855,
+        "wall_s": 0.653336,
+        "ratio_vs_prev": 2.842505488660145
+      },
+      {
+        "n": 1280000,
+        "mean_rel_error": 0.0024993312196459868,
+        "wall_s": 1.160954,
+        "ratio_vs_prev": 2.4101591020933646
+      }
+    ],
+    "midpoint_integration": [
+      {
+        "n": 1000,
+        "rel_error": 5.000000007442466e-07,
+        "wall_s": 0.571817
+      },
+      {
+        "n": 4000,
+        "rel_error": 3.124999962504186e-08,
+        "wall_s": 0.599823,
+        "ratio_vs_prev": 16.000000215794465
+      },
+      {
+        "n": 16000,
+        "rel_error": 1.9531219440114843e-09,
+        "wall_s": 0.571349,
+        "ratio_vs_prev": 16.000024842718222
+      }
+    ],
+    "expected_ratio": {
+      "monte_carlo": 2.0,
+      "midpoint": 16.0
+    }
+  },
+  "ok": true
+}

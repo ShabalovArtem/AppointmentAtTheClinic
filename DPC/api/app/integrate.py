@@ -165,6 +165,59 @@ def _add_shared(shared, ps: float, locked: bool) -> None:
         shared.value += ps
 
 
+def skewed_portion(params: dict, f, i: int, j: int) -> float:
+    """Сума порції; Д2.3: порції першої чверті проміжку рахуються `skew` разів (той самий результат,
+    у skew разів довше) — нерівномірна вартість частин, на якій статичний розподіл втрачає баланс."""
+    method, a, h = params["method"], params["a"], params["h"]
+    kahan = params["order"] == "kahan"
+    repeat = params.get("skew", 1) if i < params.get("heavy_end", 0) else 1
+    for _ in range(repeat - 1):
+        portion_sum(method, f, a, h, i, j, kahan)
+    return portion_sum(method, f, a, h, i, j, kahan)
+
+
+def range_sums(params: dict, lo: int, hi: int) -> dict:
+    """Локальні суми діапазону [lo, hi) порціями — без спільної пам'яті й скасування (Д3.2: задача Ray)."""
+    t0 = time.perf_counter()
+    f = make_f(params["function"], params["amp"], params["T"])
+    sums = [skewed_portion(params, f, i, min(i + params["chunk"], hi)) for i in range(lo, hi, params["chunk"])]
+    local = 0.0
+    for s in sums:
+        local += s
+    return {"local": local if params["order"] == "naive" else 0.0, "sums": [] if params["order"] == "naive" else sums,
+            "portions": len(sums), "compute_s": time.perf_counter() - t0}
+
+
+def run_part_dynamic(params: dict, k: int, total_units: int, counter, out, active, cancel) -> None:
+    """Д2.3, динамічний розподіл: частина бере наступну порцію зі спільного лічильника, доки вони є.
+    Суми повертаються з номерами порцій: батьківський процес додає їх у порядку номерів, тож результат
+    не залежить від того, яка частина яку порцію взяла."""
+    t_ready = time.perf_counter()
+    f = make_f(params["function"], params["amp"], params["T"])
+    chunk = params["chunk"]
+    taken: list[tuple[int, float]] = []
+    units = 0
+    cancelled = False
+    while True:
+        with counter.get_lock():  # «взяти номер і збільшити» — одна дія під блокуванням
+            idx = counter.value
+            counter.value += 1
+        i = idx * chunk
+        if i >= total_units:
+            break
+        j = min(i + chunk, total_units)
+        taken.append((idx, skewed_portion(params, f, i, j)))
+        units += j - i
+        if cancel.is_set():
+            cancelled = True
+            break
+    t_done = time.perf_counter()
+    with active.get_lock():
+        active.value -= 1
+    out.put({"k": k, "lo": 0, "hi": units, "taken": taken, "local": 0.0, "sums": [], "contributed": 0.0,
+             "portions": len(taken), "cancelled": cancelled, "t_ready": t_ready, "t_done": t_done})
+
+
 def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel) -> None:
     """Тіло процесу: рахує одиниці [lo, hi) порціями й повідомляє результат у черзу `out`.
 
@@ -177,9 +230,7 @@ def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel
         _pin_to_core(k)
     t_ready = time.perf_counter()
     f = make_f(params["function"], params["amp"], params["T"])
-    method, a, h = params["method"], params["a"], params["h"]
     mode, order, chunk = params["mode"], params["order"], params["chunk"]
-    kahan = order == "kahan"
     sums: list[float] = []  # суми порцій (local/pairwise/kahan об'єднуються в батьківському процесі)
     local = 0.0
     contributed = 0.0  # скільки частина ДОДАЛА до спільної суми (для підрахунку втрачених оновлень)
@@ -188,7 +239,7 @@ def run_part(params: dict, k: int, lo: int, hi: int, out, shared, active, cancel
     i = lo
     while i < hi:
         j = min(i + chunk, hi)
-        ps = portion_sum(method, f, a, h, i, j, kahan)
+        ps = skewed_portion(params, f, i, j)
         portions += 1
         if mode == "local":
             if order == "naive":
