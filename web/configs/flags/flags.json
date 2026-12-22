@@ -1,21 +1,19 @@
 {
   "$schema": "https://flagd.dev/schema/v0/flags.json",
   "flags": {
-    "new-behaviour": {
+    "notification-channel": {
       "state": "ENABLED",
       "variants": {
-        "on": true,
-        "off": false
+        "ws": "ws",
+        "sse": "sse"
       },
-      "defaultVariant": "off"
-    },
-    "canary-banner": {
-      "state": "ENABLED",
-      "variants": {
-        "on": true,
-        "off": false
-      },
-      "defaultVariant": "off"
+      "defaultVariant": "ws",
+      "targeting": {
+        "fractional": [
+          ["ws", 100],
+          ["sse", 0]
+        ]
+      }
     }
   }
 }

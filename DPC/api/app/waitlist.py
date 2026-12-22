@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from . import config, db
 from .auth import require_token
 from .booking import ID_PATTERN
-from .coordination import OWNER_PATTERN, ROLE_PATTERN, check_generation, iso, record
+from .coordination import LAMPORT_HEADER, OWNER_PATTERN, ROLE_PATTERN, LamportTime, check_generation, iso, record
 from .jsonlog import log
 from .problems import Problem
 
@@ -136,7 +136,7 @@ async def work(doctor_day_id: DayIds = [],  # noqa: B006 - FastAPI копіює 
 
 
 @router.post("/assignments")
-async def assign(body: Assignment) -> dict[str, Any]:
+async def assign(body: Assignment, response: Response, lamport_time: LamportTime = None) -> dict[str, Any]:
     async with db.connection() as conn, conn.transaction():
         result, current = await check_generation(conn, body.role, body.generation, fenced=True)
         slot = await _lock_targets(conn, body)
@@ -146,16 +146,17 @@ async def assign(body: Assignment) -> dict[str, Any]:
             result = None
         if result is None:
             result = await _decide(conn, body)
-        seq = await record(conn, role=body.role, kind="assign", owner=body.owner, generation=body.generation,
+        seq, lamport = await record(conn, lamport_time, role=body.role, kind="assign", owner=body.owner, generation=body.generation,
                            current_generation=current, operation_id=body.operation_id, slot_id=body.slot_id,
                            waitlist_id=body.waitlist_id, result=result, fenced=fenced)
 
     log("coord.assign", role=body.role, owner=body.owner, generation=body.generation, current=current,
-        slot_id=body.slot_id, waitlist_id=body.waitlist_id, result=result, fenced=fenced)
+        slot_id=body.slot_id, waitlist_id=body.waitlist_id, result=result, fenced=fenced, lamport=lamport)
     if result in REJECTED:
         raise Problem(409, f"{result.lower()}-generation" if result != "CONFLICT" else "operation-conflict",
-                      REJECTED[result], result=result, generation=body.generation, current_generation=current,
+                      REJECTED[result], headers={LAMPORT_HEADER: str(lamport)}, result=result, generation=body.generation, current_generation=current,
                       history_seq=seq)
+    response.headers[LAMPORT_HEADER] = str(lamport)
     return {"result": result, "role": body.role, "generation": body.generation, "current_generation": current,
             "operation_id": body.operation_id, "slot_id": body.slot_id, "waitlist_id": body.waitlist_id,
             "history_seq": seq}

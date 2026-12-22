@@ -7,6 +7,9 @@
   GET  /v1/history                   історія операцій ролі з результатами перевірки (О6.3)
   GET  /v1/history/check             перевірка історії й інваріанта ресурсу (О6.3; те саме, що history_check.py)
 
+Годинник Лемпорта (Д6.2): запит власника несе його час у заголовку Lamport-Time, ресурс ставить свій
+max(власний, отриманий) + 1 у рядок історії й повертає його у відповіді - і в разі відмови теж.
+
 check_generation() викликає транзакція захищеного запису (waitlist.py) - перевірка покоління, предметна зміна
 й рядок історії фіксуються разом. Рядок ролі в coord_role - точка серіалізації: реєстрація бере його
 FOR UPDATE, запис - FOR SHARE.
@@ -19,7 +22,7 @@ import urllib.request
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 from psycopg import AsyncConnection
 from pydantic import BaseModel, Field
 
@@ -31,6 +34,9 @@ from .problems import Problem
 ROLE_PATTERN = r"^[a-z0-9-]{1,64}$"
 OWNER_PATTERN = r"^[A-Za-z0-9._-]{1,64}$"
 RoleQuery = Annotated[str | None, Query(pattern=ROLE_PATTERN, description="роль; типово COORD_ROLE")]
+LAMPORT_HEADER = "Lamport-Time"
+LAMPORT_JUMP = 10**9  # більший стрибок - помилка відправника: прийнятий, він назавжди зсунув би годинники всіх процесів
+LamportTime = Annotated[int | None, Header(alias=LAMPORT_HEADER, ge=0, le=2**62, description="час Лемпорта відправника")]
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
 
@@ -66,19 +72,27 @@ async def check_generation(conn: AsyncConnection, role: str, generation: int, fe
     return None, current
 
 
-async def record(conn: AsyncConnection, **fields: Any) -> int:
+async def record(conn: AsyncConnection, sent: int | None, **fields: Any) -> tuple[int, int]:
+    """Рядок історії - подія ресурсу: (seq, час Лемпорта). Останній крок транзакції: рядок годинника блокується до COMMIT."""
+    tick = await (await conn.execute(
+        "UPDATE coord_clock SET value = greatest(value, %(sent)s) + 1 WHERE %(sent)s <= value + %(jump)s RETURNING value",
+        {"sent": sent or 0, "jump": LAMPORT_JUMP})).fetchone()
+    if tick is None:
+        raise Problem(400, "lamport-time-too-far", "Lamport-Time is implausibly far ahead of the resource clock")
+    lamport = tick["value"]
+    fields |= {"lamport": lamport, "lamport_sent": sent}
     columns = ", ".join(fields)
     marks = ", ".join(["%s"] * len(fields))
     cur = await conn.execute(f"INSERT INTO coord_history ({columns}) VALUES ({marks}) RETURNING seq",
                              tuple(fields.values()))
-    return (await cur.fetchone())["seq"]
+    return (await cur.fetchone())["seq"], lamport
 
 
 # ------------------------------------------------------------------------------------------ маршрути
 
 
 @router.post("/coordinator/generations")
-async def establish(body: Establish) -> dict[str, Any]:
+async def establish(body: Establish, response: Response, lamport_time: LamportTime = None) -> dict[str, Any]:
     async with db.connection() as conn, conn.transaction():
         prev = await (await conn.execute("SELECT generation FROM coord_role WHERE role = %s FOR UPDATE",
                                           (body.role,))).fetchone()
@@ -98,15 +112,16 @@ async def establish(body: Establish) -> dict[str, Any]:
                                               (body.role,))).fetchone()
         current = prev["generation"] if prev else None
         result = "OK" if accepted else "STALE"
-        seq = await record(conn, role=body.role, kind="establish", owner=body.owner, generation=body.generation,
+        seq, lamport = await record(conn, lamport_time, role=body.role, kind="establish", owner=body.owner, generation=body.generation,
                            current_generation=current, result=result, fenced=True)
 
     log("coord.establish", role=body.role, owner=body.owner, generation=body.generation, previous=current,
-        result=result)
+        result=result, lamport=lamport)
     if result == "STALE":
         raise Problem(409, "stale-generation", "A newer generation is already registered",
                       detail=f"generation {body.generation} < registered {current}", result=result,
-                      current_generation=current, history_seq=seq)
+                      headers={LAMPORT_HEADER: str(lamport)}, current_generation=current, history_seq=seq)
+    response.headers[LAMPORT_HEADER] = str(lamport)
     return {"result": result, "role": body.role, "owner": body.owner, "generation": body.generation,
             "previous_generation": current, "registered_at": iso(accepted["registered_at"]), "history_seq": seq}
 
@@ -146,7 +161,7 @@ async def history(
     async with db.connection() as conn:
         rows = await (await conn.execute(
             """SELECT seq, kind, owner, generation, current_generation, operation_id, slot_id, waitlist_id, result,
-                      fenced, at
+                      fenced, at, lamport, lamport_sent
                FROM coord_history WHERE role = %s AND seq > %s ORDER BY seq LIMIT %s""",
             (role, after, limit))).fetchall()
     items = [{**r, "at": iso(r["at"])} for r in rows]

@@ -1,15 +1,20 @@
 # D6.4: the same system on several machines with Docker Swarm (README.md of this folder).
-# Run from the project root on the manager node:
-#   docker stack deploy -c configs/swarm/stack.yaml web
+# From the root of the joint project on the manager node:
+#   docker stack deploy -c web/configs/swarm/stack.yaml web
 # Images come from a registry every node can reach: REGISTRY (localhost:5000 - the registry
 # service of README.md), APP_TAG. Rolling update by the orchestrator - one task at a time, the
-# old task stops before its replacement starts (two nodes, one replica per node):
-#   docker service update --image ${REGISTRY:-localhost:5000}/project-web:v2 web_app
+# old task stops before its replacement starts (one replica per node):
+#   APP_TAG=v2 docker stack deploy -c web/configs/swarm/stack.yaml web
+# Everything with a volume and the brokers live on the node with label db=true.
 
 x-env: &env
   DATABASE_URL: postgresql://app:app@postgres:5432/app
   KAFKA_BOOTSTRAP: broker:9092
   EXTERNAL_URL: http://external-sim:8000
+  EXTERNAL_ROUTE: ${SIM_ROUTE:-/coverage}
+  FLAGS_URL: http://flags:8016
+  APP_BUILD: ${APP_TAG:-dev}
+  JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-0123456789abcdef}
   REDIS_URL: redis://redis:6379/0
   CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8081}
   FAULTS: "off"  # enable with faults.yaml and a shared filesystem; see README
@@ -29,8 +34,9 @@ services:
         - "-c"
         - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready').status==200 else
           1)"
-      interval: 5s
+      interval: 3s
       retries: 3
+      start_period: 20s
     stop_grace_period: 30s
     deploy:
       replicas: 2
@@ -40,24 +46,31 @@ services:
         parallelism: 1
         order: stop-first
         failure_action: rollback
-        monitor: 20s
+        monitor: 15s
       rollback_config:
         parallelism: 1
+        order: stop-first
 
   gateway:
     image: *image
     command:
-      - "uvicorn"
-      - "app.gateway:app"
-      - "--host"
-      - "0.0.0.0"
-      - "--port"
-      - "8000"
-      - "--no-access-log"
+      - "python"
+      - "-m"
+      - "app.gateway"  # drains its connections on SIGTERM (O6.3)
     environment:
       <<: *env
       INSTANCE: "gateway-{{.Task.Slot}}"
       GROUP_ID: "gateway-{{.Task.Slot}}"
+    healthcheck:  # ready = reads notifications, not only answers
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import json,urllib.request,sys; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8000/v1/connections'))['reader_ready'] else 1)"
+      interval: 3s
+      retries: 5
+      start_period: 40s
+    stop_grace_period: 30s
     deploy:
       replicas: 2
       placement:
@@ -101,7 +114,7 @@ services:
   external-sim:
     image: ${REGISTRY:-localhost:5000}/project-external-sim:${APP_TAG:-dev}
     environment:
-      SIM_ROUTE: "${SIM_ROUTE:-/operations}"
+      SIM_ROUTE: "${SIM_ROUTE:-/coverage}"
       SIM_STATE_FILE: /data/state.jsonl
     volumes:
       - simdata:/data
@@ -124,6 +137,23 @@ services:
           - "node.labels.db == true"
   redis:
     image: redis:8.10.2
+    deploy:
+      placement:
+        constraints:
+          - "node.labels.db == true"
+  flags:
+    image: ghcr.io/open-feature/flagd:v0.18.0
+    command:
+      - "start"
+      - "--uri"
+      - "file:/etc/flagd/flags.json"
+    configs:
+      - source: flags_json
+        target: /etc/flagd/flags.json
+    deploy:
+      placement:
+        constraints:
+          - "node.labels.db == true"
   broker:
     image: apache/kafka:4.3.1
     environment:
@@ -136,7 +166,9 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"  # no broker-init here: a stack does not wait for one-shot services
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     deploy:
       placement:
         constraints:
@@ -144,15 +176,23 @@ services:
 
   nginx:
     image: nginx:1.31.7
-    ports:
-      - "8080:80"
+    ports:  # mode host: a node serves its own clients itself, a dead node takes no requests of the others
+      - target: 80
+        published: 8080
+        mode: host
+    deploy:
+      mode: global
     configs:
       - source: nginx_conf
         target: /etc/nginx/conf.d/default.conf
 
 configs:
   nginx_conf:
+    name: web_nginx_${CONFIG_VERSION:-1}  # a Swarm config is immutable: after an edit deploy with the next CONFIG_VERSION
     file: ./nginx-swarm.conf
+  flags_json:
+    name: web_flags_${CONFIG_VERSION:-1}
+    file: ../flags/flags.json
 
 volumes:
   pgdata:

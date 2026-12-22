@@ -4,6 +4,9 @@
 Покоління (fencing token) - create_revision цього ключа: кожне нове захоплення створює ключ заново, тож воно
 строго зростає від власника до власника. Не mod_revision, не version і не час: лекція 14, розд. 4.2.
 
+Та сама транзакція пише в /clocks/<роль> час Лемпорта нового власника (Д6.2) за умови, що ключ не змінився від
+читання: час у ньому лише зростає, тож захоплення пізнішого власника завжди має більший час, ніж попереднього.
+
 Оренду продовжує окремий потік кожну третину TTL. Якщо продовження повертає TTL 0 (оренда сплила) або
 не вдається довше за TTL, роль втрачено, і цикл запису зупиняється. Це лише оптимізація: після паузи процес
 продовжує з тієї інструкції, де став, і не знає, що оренда сплила. Захищає ресурс, а не ця перевірка.
@@ -13,6 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from clock import CLOCK
 from etcd import Etcd, b64
 from log import log
 
@@ -28,6 +32,7 @@ class Role:
     def __init__(self, client: Etcd, key: str, owner: str, ttl_s: int, stop: threading.Event) -> None:
         self.client = client
         self.key = key
+        self.clock_key = key.replace("/roles/", "/clocks/", 1)
         self.owner = owner
         self.ttl_s = ttl_s
         self.stop = stop
@@ -68,21 +73,29 @@ class Role:
 
     def try_acquire(self) -> tuple[Grant | None, int]:
         """(право або None, ревізія etcd, з якої стежити за ключем)."""
+        known = self.client.get(self.clock_key)
+        if known:
+            CLOCK.receive(int(known["value"]))
         lease = self.client.grant(self.ttl_s)
         sent = time.monotonic()
         try:
             reply = self.client.txn(
-                compare=[{"key": b64(self.key), "target": "VERSION", "result": "EQUAL", "version": "0"}],
-                success=[{"request_put": {"key": b64(self.key), "value": b64(self.owner), "lease": lease}}],
+                compare=[{"key": b64(self.key), "target": "VERSION", "result": "EQUAL", "version": "0"},
+                         {"key": b64(self.clock_key), "target": "MOD", "result": "EQUAL",
+                          "mod_revision": str(known["mod_revision"] if known else 0)}],
+                success=[{"request_put": {"key": b64(self.key), "value": b64(self.owner), "lease": lease}},
+                         {"request_put": {"key": b64(self.clock_key), "value": b64(str(CLOCK.tick()))}}],
                 failure=[{"request_range": {"key": b64(self.key)}}],
             )
         except OSError:
             return self._after_lost_reply(lease, sent), 0
 
         revision = int(reply["header"]["revision"])
-        if not reply.get("succeeded"):  # виконалася гілка failure: ключ має інший власник
+        if not reply.get("succeeded"):
             self._revoke(lease)
-            return None, revision + 1
+            if not reply["responses"][0]["response_range"].get("kvs"):  # роль уже вільна, змінився лише ключ часу
+                return self.try_acquire()
+            return None, revision + 1  # ключ має інший власник
         # ревізія успішної транзакції = create_revision створеного нею ключа
         return self._take(lease, revision, sent), revision + 1
 

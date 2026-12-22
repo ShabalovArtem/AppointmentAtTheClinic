@@ -1,0 +1,100 @@
+{
+  "passed": 4,
+  "total": 4,
+  "checks": [
+    {
+      "check": "etcd проєкту, один вузол: історія лінеаризовна",
+      "ok": true,
+      "evidence": {
+        "operations": 1684,
+        "kinds": {
+          "read": 991,
+          "write": 340,
+          "cas": 353
+        },
+        "without_reply": 0,
+        "cas_failed": 303,
+        "linearizable": true,
+        "check_s": 0.14
+      }
+    },
+    {
+      "check": "кластер, лідера вбито посеред досліду: лінеаризовна, невідомі результати враховано",
+      "ok": true,
+      "evidence": {
+        "operations": 2122,
+        "kinds": {
+          "read": 1252,
+          "write": 422,
+          "cas": 448
+        },
+        "without_reply": 45,
+        "cas_failed": 357,
+        "linearizable": true,
+        "check_s": 0.25,
+        "killed_leader": "lin-etcd-2",
+        "new_leader": "lin-etcd-3"
+      }
+    },
+    {
+      "check": "читання serializable і відрізаний вузол: НЕ лінеаризовна, є контрприклад",
+      "ok": true,
+      "evidence": {
+        "operations": 1720,
+        "kinds": {
+          "read": 1039,
+          "write": 335,
+          "cas": 346
+        },
+        "without_reply": 8,
+        "cas_failed": 264,
+        "linearizable": false,
+        "check_s": 0.17,
+        "cut_node": "lin-etcd-1",
+        "counterexample": [
+          {
+            "client": "c4",
+            "node": "lin-etcd-2",
+            "op": "write",
+            "value": "c4:110",
+            "start_ms": 0.0,
+            "end_ms": 8.5
+          },
+          {
+            "client": "c2",
+            "node": "lin-etcd-3",
+            "op": "write",
+            "value": "c2:118",
+            "start_ms": 15.4,
+            "end_ms": 30.4
+          },
+          {
+            "client": "c0",
+            "node": "lin-etcd-1",
+            "op": "read",
+            "value": "c4:110",
+            "start_ms": 30.8,
+            "end_ms": 34.1
+          }
+        ]
+      }
+    },
+    {
+      "check": "звичайні читання за того самого розриву: лінеаризовна, відрізаний вузол не відповідає",
+      "ok": true,
+      "evidence": {
+        "operations": 2047,
+        "kinds": {
+          "read": 1229,
+          "write": 408,
+          "cas": 410
+        },
+        "without_reply": 12,
+        "cas_failed": 324,
+        "linearizable": true,
+        "check_s": 0.19,
+        "cut_node": "lin-etcd-1"
+      }
+    }
+  ]
+}

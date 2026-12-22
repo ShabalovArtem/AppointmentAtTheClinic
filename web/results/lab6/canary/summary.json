@@ -1,0 +1,120 @@
+{
+  "passed": 6,
+  "total": 6,
+  "log": [
+    {
+      "check": "справна версія прийнята; частка запитів зростає за вагою",
+      "ok": true,
+      "evidence": {
+        "weights_pct": [
+          10,
+          50
+        ],
+        "requests_pct": [
+          3.3,
+          43.3
+        ],
+        "steps": [
+          {
+            "weight_pct": 10,
+            "app": {
+              "requests": 1782,
+              "errors": 0,
+              "error_pct": 0.0,
+              "p95_ms": 30.0
+            },
+            "canary": {
+              "requests": 60,
+              "errors": 0,
+              "error_pct": 0.0,
+              "p95_ms": 23.0
+            },
+            "reason": null
+          },
+          {
+            "weight_pct": 50,
+            "app": {
+              "requests": 1078,
+              "errors": 0,
+              "error_pct": 0.0,
+              "p95_ms": 21.0
+            },
+            "canary": {
+              "requests": 822,
+              "errors": 0,
+              "error_pct": 0.0,
+              "p95_ms": 27.0
+            },
+            "reason": null
+          }
+        ]
+      }
+    },
+    {
+      "check": "користувач не «стрибає» між версіями: 0 % -> канарка -> 0 % щонайбільше один раз",
+      "ok": true,
+      "evidence": {
+        "app -> canary": 15,
+        "app": 24,
+        "app -> canary -> app": 1
+      }
+    },
+    {
+      "check": "під час змін ваги жодної технічної помилки",
+      "ok": true,
+      "evidence": {
+        "requests": 6037,
+        "errors": {}
+      }
+    },
+    {
+      "check": "несправну версію відхилено на першому кроці, частка повернулась до 0 %",
+      "ok": true,
+      "evidence": {
+        "report": {
+          "tag": "canary-bad",
+          "steps": [
+            {
+              "weight_pct": 25,
+              "app": {
+                "requests": 1635,
+                "errors": 0,
+                "error_pct": 0.0,
+                "p95_ms": 26.0
+              },
+              "canary": {
+                "requests": 244,
+                "errors": 32,
+                "error_pct": 13.11,
+                "p95_ms": 24.0
+              },
+              "reason": "5xx канарки 13.11 % проти 0.0 %"
+            }
+          ],
+          "accepted": false,
+          "reason": "5xx канарки 13.11 % проти 0.0 %"
+        },
+        "errors_after_rollback": 0
+      }
+    },
+    {
+      "check": "помилки бачила лише частина користувачів",
+      "ok": true,
+      "evidence": {
+        "users_with_errors": 6,
+        "of": 40,
+        "errors_by_version": {
+          "canary": 36
+        }
+      }
+    },
+    {
+      "check": "WebSocket, відкритий до канарки, пережив усі зміни ваги",
+      "ok": true,
+      "evidence": {
+        "received": 1,
+        "closed": null
+      }
+    }
+  ]
+}

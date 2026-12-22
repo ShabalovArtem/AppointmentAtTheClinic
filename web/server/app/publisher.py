@@ -11,6 +11,7 @@
 import asyncio
 import contextlib
 import time
+from typing import Any
 
 from aiokafka import AIOKafkaProducer
 
@@ -18,6 +19,7 @@ from . import background
 from . import broker
 from . import config
 from . import db
+from . import telemetry
 from .faults import fault
 from .jsonlog import log
 
@@ -38,12 +40,21 @@ async def publish_batch(producer: AIOKafkaProducer) -> int:
             return 0
         fault("publisher_before_send")  # О4.4: подія зафіксована в outbox, але ще не надіслана
         for r in rows:
-            await broker.send(producer, r["topic"], r["message_key"], r["envelope"],
-                              headers={"content-type": "application/cloudevents+json", "ce_id": str(r["id"]),
-                                       "ce_type": r["envelope"]["type"]})
+            await _send(producer, r)
         await conn.execute("UPDATE outbox SET published_at = now() WHERE id = ANY(%s)", ([r["id"] for r in rows],))
     log("outbox.published", count=len(rows), oldest_age_s=round(float(rows[0]["age_s"]), 3))
     return len(rows)
+
+
+async def _send(producer: AIOKafkaProducer, row: dict[str, Any]) -> None:
+    """Конверт незмінний за повторної публікації; контекст спану публікатора йде лише в заголовку Kafka (Д4.3)."""
+    event = row["envelope"]
+    headers = {"content-type": "application/cloudevents+json", "ce_id": str(row["id"]), "ce_type": event["type"]}
+    with telemetry.span(f"send {row['topic']}", "PRODUCER", parent=event.get(telemetry.TRACEPARENT),
+                        **{"messaging.system": "kafka", "messaging.destination.name": row["topic"],
+                           "messaging.message.id": str(row["id"]), "cloudevents.event_type": event["type"],
+                           "outbox.age_s": round(float(row["age_s"]), 3)}):
+        await broker.send(producer, row["topic"], row["message_key"], event, headers={**headers, **telemetry.carrier()})
 
 
 async def cleanup() -> None:
@@ -60,6 +71,7 @@ async def cleanup() -> None:
 
 
 async def main(stop: asyncio.Event) -> None:
+    telemetry.install()
     await db.open_pool(size=2)
     producer: AIOKafkaProducer | None = None
     next_cleanup = time.monotonic() + CLEANUP_EVERY_S

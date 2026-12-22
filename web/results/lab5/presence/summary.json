@@ -1,0 +1,81 @@
+{
+  "passed": 3,
+  "total": 3,
+  "checks": [
+    {
+      "check": "пацієнт дня: не в мережі -> 2 з'єднання -> 1 -> не в мережі з часом останнього виходу",
+      "ok": true,
+      "evidence": {
+        "before": {
+          "user_id": "p-c087552d7700",
+          "name": "Тест 0",
+          "role": "patient",
+          "online": false,
+          "connections": 0,
+          "gateways": [],
+          "last_seen_at": null
+        },
+        "both": {
+          "user_id": "p-c087552d7700",
+          "name": "Тест 0",
+          "role": "patient",
+          "online": true,
+          "connections": 2,
+          "gateways": [
+            "gateway-a",
+            "gateway-b"
+          ],
+          "last_seen_at": "2026-12-22T16:45:01+00:00"
+        },
+        "one": {
+          "user_id": "p-c087552d7700",
+          "name": "Тест 0",
+          "role": "patient",
+          "online": true,
+          "connections": 1,
+          "gateways": [
+            "gateway-a"
+          ],
+          "last_seen_at": "2026-12-22T16:45:01+00:00"
+        },
+        "after": {
+          "user_id": "p-c087552d7700",
+          "name": "Тест 0",
+          "role": "patient",
+          "online": false,
+          "connections": 0,
+          "gateways": [],
+          "last_seen_at": "2026-12-22T16:45:01+00:00"
+        },
+        "up_s": 0.02,
+        "down_s": 0.01
+      }
+    },
+    {
+      "check": "доступ: перелік - лише персоналу; пацієнт бачить тільки, чи є в мережі реєстратура",
+      "ok": true,
+      "evidence": {
+        "patient": 403,
+        "anonymous": 401,
+        "registry_before": {
+          "online": false
+        },
+        "registry_after": {
+          "online": true
+        }
+      }
+    },
+    {
+      "check": "Redis недоступний: присутність 503 з Retry-After, сповіщення дійшло",
+      "ok": true,
+      "evidence": {
+        "status": 503,
+        "retry_after": "5",
+        "seconds": 4.01,
+        "delivered": [
+          1
+        ]
+      }
+    }
+  ]
+}

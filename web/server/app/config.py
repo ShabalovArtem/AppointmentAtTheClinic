@@ -78,14 +78,24 @@ EXPIRY_S = _int("EXPIRY_S", 15)  # how often held bookings past expires_at becom
 TICKET_TTL_S = _int("TICKET_TTL_S", 30)  # one-time ticket for GET /v1/ws
 HEARTBEAT_S = _float("HEARTBEAT_S", 20.0)  # D5.5: ping period; shorter than nginx proxy_read_timeout (60 s)
 HEARTBEAT_TIMEOUT_S = _float("HEARTBEAT_TIMEOUT_S", 45.0)  # no pong this long -> the connection is dead
+SSE_SEND_TIMEOUT_S = _float("SSE_SEND_TIMEOUT_S", 10.0)  # D5.3: one write to an SSE client; longer - disconnect
 SEND_BUFFER = _int("SEND_BUFFER", 64)  # D5.6: frames queued for one connection; more -> close 1013
 READY_WAIT_S = _float("READY_WAIT_S", 5.0)  # a new connection waits this long for the broker reader
+# D5.1: broadcast - every gateway reads all notifications; routed - the router sends each one only to the gateways
+# that hold connections of its user. The registry of routes is kept in both modes: presence (D5.2) reads it.
+DELIVERY_MODE = os.environ.get("DELIVERY_MODE", "broadcast")
+ROUTE_LEASE_S = _float("ROUTE_LEASE_S", 15.0)  # a route lives this long without renewal (renewed every third of it)
+ROUTE_TIMEOUT_S = _float("ROUTE_TIMEOUT_S", 2.0)  # one call to Redis
+ROUTE_REMOVE = os.environ.get("ROUTE_REMOVE", "owned")  # owned | blind (the wrong variant, only for the experiment)
+ROUTE_REMOVE_DELAY_MS = _int("ROUTE_REMOVE_DELAY_MS", 0)  # experiment: the close is handled late
 FEED_LIMIT_MAX = _int("FEED_LIMIT_MAX", 100)
 NOTIFICATION_RETENTION_H = _int("NOTIFICATION_RETENTION_H", 720)  # D5.8: older feed rows are deleted
 
 # lab 6: version, feature flags, graceful shutdown
 # Version of this code; GET /health reports it. Version N (before lab 6) has no field, so its absence means "1".
 VERSION = "2"
+BUILD = os.environ.get("APP_BUILD", "dev")  # image tag, shown by /health (D6.2)
+FLAGS_TIMEOUT_S = _float("FLAGS_TIMEOUT_S", 0.5)  # D6.3: one call to flagd; then the last known value
 FLAG_CACHE_S = _float("FLAG_CACHE_S", 2.0)  # how long an instance trusts a read flag value
 # instances that write bookings: `python -m app.flags enable` asks each one for its version
 FLAG_WRITERS = os.environ.get("FLAG_WRITERS", "http://app-a:8000,http://app-b:8000,http://api:8000").split(",")

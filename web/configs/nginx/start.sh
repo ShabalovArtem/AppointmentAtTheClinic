@@ -1,9 +1,11 @@
 #!/bin/sh
 # Starts nginx with the canary split (D6.2) from CANARY_WEIGHT, percent 0..100.
+#   sh start.sh       - start of the container, weight from CANARY_WEIGHT
+#   sh start.sh 25    - change the weight of the running nginx (reload: open WebSockets stay)
 # nginx config cannot read environment variables and split_clients refuses 0 %.
 set -eu
 
-weight="${CANARY_WEIGHT:-0}"
+weight="${1:-${CANARY_WEIGHT:-0}}"
 mkdir -p /etc/nginx/generated
 out=/etc/nginx/generated/canary.conf
 
@@ -24,4 +26,8 @@ split_clients "\${http_authorization}\${remote_addr}" \$pool {
 EOF
 fi
 echo "canary weight: ${weight}%"
+if [ "$#" -gt 0 ]; then
+  nginx -t -q
+  exec nginx -s reload
+fi
 exec nginx -g 'daemon off;'

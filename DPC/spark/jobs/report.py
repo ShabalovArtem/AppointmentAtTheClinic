@@ -9,7 +9,7 @@ weekday - ISO: 1 - понеділок … 7 - неділя. Гарячий кл�
 api запускає задачу через spark-runner (POST /v1/reports/main/refresh):
     report.py --dataset /data/clinic/small --out /data/reports/main --run {run}
               [--join auto|broadcast|shuffle] [--skew none|aqe|salt] [--salt-buckets 8]
-              [--partitions 64] [--split-size 8m]
+              [--partitions 64] [--no-coalesce] [--split-size 8m]
 
 Публікація (Д4.3): результат пишеться в новий каталог runs/<run>/, і лише потім файл-вказівник
 CURRENT атомарно (os.replace) замінюється на <run>. Читач бачить або старий, або новий звіт цілком.
@@ -37,6 +37,7 @@ def session(args: argparse.Namespace) -> SparkSession:
         SparkSession.builder.appName(f"report {Path(args.dataset).name} join={args.join} skew={args.skew}")
         .config("spark.sql.adaptive.enabled", "true")
         .config("spark.sql.shuffle.partitions", str(args.partitions))
+        .config("spark.sql.adaptive.coalescePartitions.enabled", str(args.coalesce).lower())
         # однаковий розмір частини для всіх варіантів: від нього залежать і злиття, і поділ частин AQE
         .config("spark.sql.adaptive.advisoryPartitionSizeInBytes", args.split_size)
         .config("spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", args.split_size)
@@ -165,6 +166,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skew", choices=["none", "aqe", "salt"], default="none")
     parser.add_argument("--salt-buckets", type=int, default=8)
     parser.add_argument("--partitions", type=int, default=64)
+    parser.add_argument("--no-coalesce", dest="coalesce", action="store_false")  # Д4.4: AQE не об'єднує малі частини
     parser.add_argument("--split-size", default="8m")
     return parser.parse_args()
 
@@ -186,7 +188,7 @@ def _meta(args: argparse.Namespace, spark: SparkSession, manifest: dict, seconds
         "dataset": manifest["name"],
         "dataset_id": manifest["id"],
         "params": {"join": args.join, "skew": args.skew, "salt_buckets": args.salt_buckets,
-                   "partitions": args.partitions, "split_size": args.split_size},
+                   "partitions": args.partitions, "coalesce": args.coalesce, "split_size": args.split_size},
         "seconds": seconds,
         "generated_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
     }

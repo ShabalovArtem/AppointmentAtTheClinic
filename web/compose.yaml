@@ -19,9 +19,16 @@ x-server: &server
     HEARTBEAT_S: ${HEARTBEAT_S:-20}
     HEARTBEAT_TIMEOUT_S: ${HEARTBEAT_TIMEOUT_S:-45}
     SEND_BUFFER: ${SEND_BUFFER:-64}
+    # D5.1: broadcast | routed; ROUTE_REMOVE=blind and the delay are only for lab5/routing_check.py
+    DELIVERY_MODE: ${DELIVERY_MODE:-broadcast}
+    ROUTE_LEASE_S: ${ROUTE_LEASE_S:-15}
+    ROUTE_REMOVE: ${ROUTE_REMOVE:-owned}
+    ROUTE_REMOVE_DELAY_MS: ${ROUTE_REMOVE_DELAY_MS:-0}
+    SSE_SEND_TIMEOUT_S: ${SSE_SEND_TIMEOUT_S:-10}
     NOTIFICATION_RETENTION_H: ${NOTIFICATION_RETENTION_H:-720}
     REDIS_URL: redis://redis:6379/0
     FLAGS_URL: http://flags:8016
+    APP_BUILD: ${APP_TAG:-dev}
     OIDC_ISSUER: http://localhost:8180/realms/project
     OIDC_INTERNAL_URL: http://keycloak:8180/realms/project
     OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-web-client-secret}  # D3.2: the secret of web-client in configs/keycloak
@@ -129,6 +136,7 @@ services:
     environment:
       <<: *server-env
       INSTANCE: app-canary
+      APP_BUILD: ${CANARY_TAG:-dev}
 
   nginx:
     image: nginx:1.31.7
@@ -297,8 +305,9 @@ services:
     image: ghcr.io/open-feature/flagd:v0.18.0
     command:
       - "start"
-      - "--uri"
-      - "file:/etc/flagd/flags.json"
+      # fileinfo polls the file: change notifications do not pass through a bind mount from Windows or macOS
+      - "--sources"
+      - '[{"uri":"/etc/flagd/flags.json","provider":"fileinfo"}]'
     volumes:
       - ./configs/flags:/etc/flagd:ro
     ports:

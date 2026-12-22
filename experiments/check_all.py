@@ -1,12 +1,12 @@
 """Усі підготовлені перевірки виконаних пунктів однією командою (методичка Web, розд. 1.8).
 
-Із кореня проєкту (стек запущено: docker compose up -d --build nginx api publisher worker external-sim spark-runner spark-worker-1 spark-worker-2 stream coordinator-a coordinator-b):
+Із кореня проєкту (стек запущено: docker compose up -d --build nginx api publisher worker external-sim flags router spark-runner spark-worker-1 spark-worker-2 stream coordinator-a coordinator-b):
     python experiments/check_all.py --reset            # обидва курси
-    python experiments/check_all.py --reset --only web # web | dpc | joint
+    python experiments/check_all.py --reset --only web # web | dpc | swarm | joint
 
 УВАГА: --reset скидає дані сайту (web/experiments/reset_web.sql) і тестові дні дослідів; без нього скрипт нічого
 не запускає. Результати пишуться у тимчасовий каталог, а не у web/results і DPC/results.
-Вимірювальні досліди (models, speedup, accuracy, backpressure, compare, explain, skew) сюди не входять: це не перевірки «так/ні».
+Вимірювальні досліди (models, speedup, accuracy, backpressure, compare, explain, skew, partitions) сюди не входять: це не перевірки «так/ні».
 """
 
 import argparse
@@ -62,15 +62,24 @@ def steps(out: Path) -> list[Step]:
         Step("web", "О4.1-О4.3, Д4.1", [f"{WEB}/lab4/operation_check.py", *o("w4")], [RESET_WEB]),
         Step("web", "О4.4", [f"{WEB}/lab4/faults_check.py", *o("w4f")]),
         Step("web", "Д4.4", [f"{WEB}/lab4/quarantine_check.py", *o("w4q")]),
+        Step("web", "Д4.3", [f"{WEB}/lab4/trace_check.py", *o("w4t")]),
         Step("web", "О4.5 (браузер)", [f"{WEB}/lab4/client_operation.py", *o("w4c")], needs="playwright"),
         Step("web", "О5.1-О5.3, Д5.8", [f"{WEB}/lab5/ws_check.py", *o("w5")]),
         Step("web", "Д5.5-Д5.7", [f"{WEB}/lab5/resilience_check.py", *o("w5r")]),
+        Step("web", "Д5.1", [f"{WEB}/lab5/routing_check.py", *o("w5a")]),
+        Step("web", "Д5.2", [f"{WEB}/lab5/presence_check.py", *o("w5p")]),
+        Step("web", "Д5.3", [f"{WEB}/lab5/sse_check.py", *o("w5s")]),
+        Step("web", "Д5.4", [f"{WEB}/lab5/capacity.py", *o("w5m")]),
+        Step("web", "Д5.2, Д5.3 (браузер)", [f"{WEB}/lab5/client_channels.py", *o("w5h")], needs="playwright"),
         Step("web", "О5.4 (браузер)", [f"{WEB}/lab5/client_notifications.py", *o("w5c")], needs="playwright"),
         Step("web", "О6.1 (міграції, прапорець, межа повернення)", [f"{WEB}/lab6/upgrade_check.py", *o("w6u")]),
         Step("web", "О6.2", [f"{WEB}/lab6/compat_check.py", *o("w6c")]),
         Step("web", "О6.3", [f"{WEB}/lab6/shutdown_check.py", *o("w6s")]),
         Step("web", "О6.1 клієнт (браузер)", [f"{WEB}/lab6/client_visit_types.py", *o("w6b")], needs="playwright"),
         Step("web", "О6.4", [f"{WEB}/lab6/rolling_check.py", *o("w6r")]),
+        Step("web", "Д6.2", [f"{WEB}/lab6/canary_check.py", *o("w6k")]),
+        Step("web", "Д6.3", [f"{WEB}/lab6/flag_service_check.py", *o("w6p")]),
+        Step("swarm", "Web Д6.4", [f"{WEB}/lab6/swarm_update.py", *o("w6n")]),
         Step("dpc", "О1.2, О1.3, О1.5", [f"{DPC}/lab1/queue_full.py", "--clients", "16", "--seconds", "30", *o("dq")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
         Step("dpc", "Д1.2", [f"{DPC}/lab1/littles_law.py", *o("dl")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
         Step("dpc", "Д1.3", [f"{DPC}/lab1/queue_check.py", *o("dqc")], api_env=LOCAL | {"CS_GAP_MS": "0"}),
@@ -96,10 +105,15 @@ def steps(out: Path) -> list[Step]:
         Step("dpc", "О5.1, О5.2, О5.5", [f"{DPC}/lab5/stream_check.py", *o("d5")]),
         Step("dpc", "О5.3", [f"{DPC}/lab5/lateness.py", "--no-dedup-runs", *o("d5l")]),
         Step("dpc", "О5.4", [f"{DPC}/lab5/recovery.py", *o("d5r")]),
+        Step("dpc", "Д5.1", [f"{DPC}/lab5/sliding_check.py", *o("d5w")]),
+        Step("dpc", "Д5.2", [f"{DPC}/lab5/session_check.py", *o("d5s")]),
         Step("dpc", "О6.1", [f"{DPC}/lab6/takeover.py", "--rounds", "2", *o("d6t")]),
         Step("dpc", "О6.2, О6.3 із захистом", [f"{DPC}/lab6/stale_owner.py", *o("d6f")]),
         Step("dpc", "О6.3 без захисту (порушення видно)", [f"{DPC}/lab6/stale_owner.py", "--mode", "unprotected",
                                                            *o("d6u")]),
+        Step("dpc", "Д6.1", [f"{DPC}/lab6/linearizability.py", *o("d6l")]),
+        Step("dpc", "Д6.2", [f"{DPC}/lab6/lamport.py", *o("d6c")]),
+        Step("swarm", "DPC Д6.4", [f"{DPC}/lab6/node_failure.py", *o("d6n")]),
         Step("joint", "два канали на один день", ["experiments/joint/both_channels.py", *o("j")], [RESET_WEB, RESET_JOINT]),
     ]
 
@@ -162,7 +176,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--reset", action="store_true", help="дозволити скидання даних сайту й тестових днів")
-    ap.add_argument("--only", choices=["web", "dpc", "joint"])
+    ap.add_argument("--only", choices=["web", "dpc", "swarm", "joint"])
     a = ap.parse_args()
     if not a.reset:
         print(__doc__)

@@ -7,6 +7,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from clock import CLOCK, HEADER
+
 
 class Resource:
     def __init__(self, url: str, token: str, timeout_s: float = 5.0) -> None:
@@ -20,11 +22,13 @@ class Resource:
         request = urllib.request.Request(self.url + path, method=method,
                                          data=json.dumps(body).encode() if body is not None else None,
                                          headers={"Authorization": f"Bearer {self.token}",
-                                                  "Content-Type": "application/json"})
+                                                  "Content-Type": "application/json", HEADER: str(CLOCK.tick())})
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_s) as reply:
+                _merge_clock(reply.headers)
                 return reply.status, _json(reply.read())
         except urllib.error.HTTPError as exc:
+            _merge_clock(exc.headers)
             return exc.code, _json(exc.read())
         except http.client.HTTPException as exc:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
@@ -42,6 +46,11 @@ class Resource:
 
     def assign(self, **body: Any) -> tuple[int, Any]:
         return self.call("POST", "/v1/assignments", body)
+
+
+def _merge_clock(headers: Any) -> None:
+    if (sent := headers.get(HEADER, "")).isdigit():
+        CLOCK.receive(int(sent))
 
 
 def _json(raw: bytes) -> Any:

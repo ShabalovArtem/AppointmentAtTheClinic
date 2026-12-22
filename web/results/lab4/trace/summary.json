@@ -1,0 +1,62 @@
+{
+  "passed": 4,
+  "total": 4,
+  "checks": [
+    {
+      "check": "одна траса: HTTP -> публікатор -> обробник -> публікатор -> шлюз, кожен спан - нащадок попереднього",
+      "ok": true,
+      "evidence": {
+        "trace_id": "0c7ee8b77bf749d09b8ed7233ccacbc3",
+        "operation": "succeeded",
+        "chain": [
+          "+0.00 с app-a: POST /v1/bookings/{booking_id}/coverage-checks (11.7 мс)",
+          "+0.21 с publisher: send domain-events (1.1 мс)",
+          "+0.21 с worker: process domain-events (3024.5 мс)",
+          "+3.43 с publisher: send notifications (3.1 мс)",
+          "+3.44 с gateway-a: deliver notifications (0.2 мс)"
+        ]
+      }
+    },
+    {
+      "check": "виклик страхової - дочірній спан обробки й займає більшість її часу",
+      "ok": true,
+      "evidence": {
+        "process_ms": 3024.5,
+        "insurer_ms": 3003.6,
+        "spans_total": 34,
+        "services": [
+          "app-a",
+          "gateway-a",
+          "gateway-b",
+          "publisher",
+          "worker"
+        ]
+      }
+    },
+    {
+      "check": "журнал обробника містить той самий trace_id",
+      "ok": true,
+      "evidence": {
+        "events": [
+          "coverage.finished"
+        ]
+      }
+    },
+    {
+      "check": "повторна публікація продовжує ту саму трасу: 2 надсилання, 2 обробки, 1 виклик страхової, 1 сповіщення",
+      "ok": true,
+      "evidence": {
+        "spans": {
+          "POST /v1/bookings/{booking_id}/coverage-checks": 1,
+          "send domain-events": 2,
+          "process domain-events": 2,
+          "send notifications": 1,
+          "deliver notifications": 2,
+          "POST insurer": 1
+        },
+        "processed_marks": 1,
+        "notifications": 1
+      }
+    }
+  ]
+}

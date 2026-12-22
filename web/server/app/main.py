@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import auth
 from . import cache
 from . import cleanup
+from . import client_config
 from . import clinic
 from . import config
 from . import db
@@ -31,6 +32,7 @@ from . import metrics
 from . import middleware
 from . import operations
 from . import origin_guard
+from . import presence
 from . import problems
 from . import resilience
 from . import service
@@ -59,6 +61,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         task.cancel()
     await asyncio.gather(*cleanups, return_exceptions=True)
 
+    await client_config.remote.close()
     await cache.close()
     await db.close_pool()
 
@@ -90,4 +93,6 @@ app.include_router(delays.router)  # C02: doctor.delayed
 app.include_router(operations.router)  # C02, lab 4: coverage check (long operation) and its state
 app.include_router(tickets.router)  # lab 5: one-time ticket for the WebSocket gateway
 app.include_router(feed.router)  # lab 5: notification feed and its head
+app.include_router(presence.router)  # D5.2: who has a live connection
+app.include_router(client_config.router)  # D6.3: flags from flagd
 app.include_router(visit_types.router)  # lab 6: visit types and the state of their flag

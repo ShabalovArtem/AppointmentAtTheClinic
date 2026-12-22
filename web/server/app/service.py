@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/health")
 async def health() -> dict[str, str]:
     """Liveness: the process answers. No database call, so it stays fast under load."""
-    return {"status": "ok", "instance": config.INSTANCE, "version": config.VERSION}
+    return {"status": "ok", "instance": config.INSTANCE, "version": config.VERSION, "build": config.BUILD}
 
 
 @router.get("/ready")

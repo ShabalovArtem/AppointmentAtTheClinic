@@ -13,6 +13,8 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
+from . import telemetry
+
 DOMAIN_EVENTS = "domain-events"
 NOTIFICATIONS = "notifications"
 SOURCE = "/clinic/web"
@@ -37,7 +39,7 @@ def envelope(event_id: uuid.UUID, event_type: str, subject: str, version: int, d
     }
     if schema is not None:
         body["schemaversion"] = schema
-    return body
+    return {**body, **telemetry.carrier()}  # Д4.3: розширення traceparent - подія продовжує трасу запиту
 
 
 async def add(conn: AsyncConnection, topic: str, event_type: str, subject: str, version: int,

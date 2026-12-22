@@ -1,47 +1,44 @@
-# Docker Swarm (Д6.4)
+# Docker Swarm (DPC Д6.4)
 
-Потрібні два вузли. На першому вузлі працюють база, etcd, `api` і `ray-head`. Виконавці Ray і координатори
-розміщуються по одному на вузол. Команди – з кореня проєкту на першому вузлі.
+Три вузли. `lab-1` (мітка `db=true`) тримає PostgreSQL, etcd, `api` і `ray-head` без обчислень. `ray-worker` і
+`coordinator` – по одному на кожному іншому вузлі, тож такий вузол можна втратити цілком. Spark і Kafka до стека не входять.
+
+## На одній машині
+
+Вузол – окремий демон Docker у контейнері `docker:dind` ([cluster.py](../../../experiments/swarm/cluster.py)). Власний
+Docker комп'ютера до кластера не входить, стек проєкту не зачіпається.
 
 ```sh
-docker swarm init --advertise-addr <IP>            # на другому вузлі – надрукована команда join
+python DPC/experiments/lab6/node_failure.py          # створює кластер, убиває вузли, прибирає; --keep - залишити
+docker exec lab-1 docker service ps dpc_ray-worker   # за --keep; api - http://localhost:28000
+python experiments/swarm/cluster.py down
+```
+
+## На справжніх машинах
+
+Із кореня спільного проєкту на першому вузлі:
+
+```sh
+docker swarm init --advertise-addr <IP>              # на інших вузлах - надрукована команда join
 docker node update --label-add db=true <перший вузол>
-
 docker service create --name registry --publish 5000:5000 registry:2
-docker build -t localhost:5000/project-dpc-api:dev ./api
-docker build -t localhost:5000/project-dpc-coordinator:dev ./coordinator
-docker build -f configs/swarm/Dockerfile.migrate -t localhost:5000/project-dpc-migrate:dev .
-docker push localhost:5000/project-dpc-api:dev
-docker push localhost:5000/project-dpc-coordinator:dev
-docker push localhost:5000/project-dpc-migrate:dev
 
-docker stack deploy -c configs/swarm/stack.yaml dpc
-docker service ps dpc_ray-worker dpc_coordinator
+R=localhost:5000
+docker build -t $R/project-dpc-api:dev DPC/api
+docker build -t $R/project-dpc-coordinator:dev DPC/coordinator
+docker build -f DPC/configs/swarm/Dockerfile.migrate -t $R/project-dpc-migrate:dev .
+for i in api coordinator migrate; do docker push $R/project-dpc-$i:dev; done
+
+docker stack deploy -c DPC/configs/swarm/stack.yaml dpc
 ```
 
-Щоб перевірити відмову вузла, вимкніть другий вузол (або `docker node update --availability drain <вузол>`)
-під час досліду ЛР3 чи ЛР6 і подивіться, що відбувається із задачами Ray і роллю.
-Spark і Kafka до стека не входять.
+Відмова вузла – вимкнути машину. `docker node update --availability drain` – не те саме: завдання отримують SIGTERM,
+координатор відкликає оренду, і роль переходить одразу.
 
-## Керовані відмови
+`docker stack deploy` не читає `.env`: змінні (`REGISTRY`, `APP_TAG`, `RECEIVER_DELAY_MS`, `WORK_DAYS`) експортують в оболонці.
 
-У базовому стеку `FAULTS=off`, бо локальні томи різних вузлів не утворюють спільного каталогу.
-Конфігурація [faults.yaml](faults.yaml) вмикає механізм і підключає `/faults`. Для неї на кожному
-вузлі в один абсолютний шлях, наприклад `/srv/course-faults`, має бути змонтована **та сама спільна
-файлова система**. Вона має підтримувати атомарне видалення файлу між клієнтами й дозволяти запис
-контейнерам.
-Окремі локальні каталоги з однаковими назвами не підходять.
+## Межі
 
-```sh
-export FAULTS_DIR=/srv/course-faults
-docker stack deploy -c configs/swarm/stack.yaml -c configs/swarm/faults.yaml dpc
-```
-
-Файл точки відмови створюють у цьому каталозі, а журнал перевіряють через
-`docker service logs <ім’я_сервісу>`. Механізм описано в `api/app/faults.py`, імена точок — у викликах `fault("...")`.
-
-## Реєстр і змінні
-
-Стек бере образи з реєстру, доступного з усіх вузлів. Наведений локальний реєстр призначений
-для навчального середовища, інший задається через `REGISTRY`. `docker stack deploy` не читає
-`.env`, тому потрібні змінні експортуйте в оболонці.
+Вузол `db=true` – єдина точка відмови: база, etcd і `ray-head` по одному. Керовані відмови
+([faults.yaml](faults.yaml)) потребують спільної файлової системи за одним шляхом `FAULTS_DIR` на всіх вузлах; типово
+вони вимкнені.

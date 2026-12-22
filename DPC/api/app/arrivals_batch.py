@@ -46,11 +46,25 @@ def parse(value: bytes | None) -> Event | None:
         return None
 
 
-def aggregate(events: list[Event], window_minutes: int, watermark_minutes: int, dedup: bool) -> dict:
-    width = timedelta(minutes=window_minutes)
+@dataclass(frozen=True)
+class Counted:
+    """Події, що рахуються, у порядку топіка, і час, до якого потік фіналізував би результат."""
+    events: list[Event]
+    duplicates: int
+    ticks: int
+    max_time: datetime | None
+    watermark: datetime | None
+
+    def stats(self, messages: int, still_open: int) -> dict:
+        return {"messages": messages, "duplicates_removed": self.duplicates, "ticks": self.ticks,
+                "counted": len(self.events), "windows_open": still_open,
+                "max_event_time": iso(self.max_time) if self.max_time else None,
+                "final_watermark": iso(self.watermark) if self.watermark else None}
+
+
+def _select(events: list[Event], watermark_minutes: int, dedup: bool) -> Counted:
     seen: set[str] = set()
-    arrivals: Counter[tuple[str, datetime]] = Counter()
-    late: Counter[tuple[str, datetime]] = Counter()
+    counted: list[Event] = []
     duplicates = ticks = 0
     for e in events:
         if dedup and e.event_id in seen:
@@ -60,12 +74,27 @@ def aggregate(events: list[Event], window_minutes: int, watermark_minutes: int, 
         if e.doctor_id == TICK:
             ticks += 1
             continue
-        start = EPOCH + (e.event_time - EPOCH) // width * width
-        arrivals[e.doctor_id, start] += 1
-        late[e.doctor_id, start] += e.late_min > 0
+        counted.append(e)
 
     max_time = max((e.event_time for e in events), default=None)
     watermark = max_time - timedelta(minutes=watermark_minutes) if max_time else None
+    return Counted(counted, duplicates, ticks, max_time, watermark)
+
+
+def aggregate(events: list[Event], window_minutes: int, watermark_minutes: int, dedup: bool,
+              slide_minutes: int | None = None) -> dict:
+    """Фіксовані вікна; зі slide_minutes - ковзні (Д5.1): подія входить у кожне вікно, що її містить."""
+    width, step = timedelta(minutes=window_minutes), timedelta(minutes=slide_minutes or window_minutes)
+    chosen = _select(events, watermark_minutes, dedup)
+    watermark = chosen.watermark
+    arrivals: Counter[tuple[str, datetime]] = Counter()
+    late: Counter[tuple[str, datetime]] = Counter()
+    for e in chosen.events:
+        start = EPOCH + (e.event_time - EPOCH) // step * step
+        while start > e.event_time - width:
+            arrivals[e.doctor_id, start] += 1
+            late[e.doctor_id, start] += e.late_min > 0
+            start -= step
     windows = [
         {"doctor_id": doctor, "window_start": iso(start), "window_end": iso(start + width),
          "arrivals": count, "late_arrivals": late[doctor, start]}
@@ -74,12 +103,28 @@ def aggregate(events: list[Event], window_minutes: int, watermark_minutes: int, 
     ]
     windows.sort(key=lambda w: (w["window_start"], w["doctor_id"]))
     return {
-        "stats": {"messages": len(events), "duplicates_removed": duplicates, "ticks": ticks,
-                  "counted": sum(arrivals.values()), "windows_open": len(arrivals) - len(windows),
-                  "max_event_time": iso(max_time) if max_time else None,
-                  "final_watermark": iso(watermark) if watermark else None},
+        "stats": chosen.stats(len(events), len(arrivals) - len(windows)),
         "windows": windows,
     }
+
+
+def sessions(events: list[Event], gap_minutes: int, watermark_minutes: int, dedup: bool) -> dict:
+    """Сеанси (Д5.2): усі події лікаря за часом; пауза ≥ gap починає новий сеанс."""
+    gap = timedelta(minutes=gap_minutes)
+    chosen = _select(events, watermark_minutes, dedup)
+    by_doctor: dict[str, list[list[Event]]] = {}
+    for e in sorted(chosen.events, key=lambda e: e.event_time):
+        found = by_doctor.setdefault(e.doctor_id, [])
+        if found and e.event_time - found[-1][-1].event_time < gap:
+            found[-1].append(e)
+        else:
+            found.append([e])
+    everything = [(doctor, s) for doctor, found in by_doctor.items() for s in found]
+    done = [{"doctor_id": doctor, "session_start": iso(s[0].event_time), "session_end": iso(s[-1].event_time),
+             "arrivals": len(s), "late_arrivals": sum(e.late_min > 0 for e in s)}
+            for doctor, s in everything if chosen.watermark and s[-1].event_time + gap <= chosen.watermark]
+    done.sort(key=lambda s: (s["session_start"], s["doctor_id"]))
+    return {"stats": chosen.stats(len(events), len(everything) - len(done)), "sessions": done}
 
 
 def read_topic(topic: str, timeout_s: float = 30.0) -> tuple[list[Event], int]:

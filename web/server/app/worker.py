@@ -36,6 +36,7 @@ from . import config
 from . import coverage
 from . import db
 from . import insurer
+from . import telemetry
 from . import visit_types
 from .faults import fault
 from .jsonlog import log
@@ -60,7 +61,11 @@ class Worker:
         if event.get("schemaversion", 1) not in SCHEMAS:
             await self.quarantine(record, f"unknown-schema:{event.get('schemaversion')}", 0)
             return
-        await self.coverage_requested(record, upgrade(event))
+        parent = broker.header(record, telemetry.TRACEPARENT) or event.get(telemetry.TRACEPARENT)
+        with telemetry.span(f"process {record.topic}", "CONSUMER", parent=parent,
+                            **{"messaging.system": "kafka", "messaging.destination.name": record.topic,
+                               "messaging.message.id": event["id"], "messaging.kafka.offset": record.offset}):
+            await self.coverage_requested(record, upgrade(event))
 
     async def coverage_requested(self, record: ConsumerRecord, event: dict[str, Any]) -> None:
         event_id, data = uuid.UUID(event["id"]), event["data"]
@@ -83,13 +88,14 @@ class Worker:
             fault("after_external_before_commit")  # О4.4: ефект у страховій є, локально ще не зафіксовано
         status = await coverage.finish(event_id, data, outcome, attempts)
         log("coverage.finished", operation_id=op_id, event_id=str(event_id), status=status,
-            outcome=outcome.kind if outcome else step.stop_reason, attempts=attempts)
+            outcome=outcome.kind if outcome else step.stop_reason, attempts=attempts, **telemetry.trace_field())
 
     async def call_insurer(self, op_id: str, data: dict[str, Any]) -> tuple[insurer.Outcome, int]:
         payload = {k: data[k] for k in ("booking_id", "patient_id", "doctor_day_id", "slots", "visit_type")}
         outcome = insurer.Outcome("unavailable")
         for attempt in range(1, config.WORKER_ATTEMPTS + 1):
-            outcome = await insurer.reserve_coverage(self.http, op_id, payload)
+            with telemetry.span("POST insurer", "CLIENT", **{"peer.service": "external-sim", "attempt": attempt}):
+                outcome = await insurer.reserve_coverage(self.http, op_id, payload)
             if outcome.kind != "unavailable":
                 return outcome, attempt
             if attempt == config.WORKER_ATTEMPTS:
@@ -144,6 +150,7 @@ def _parse(raw: bytes | None) -> dict[str, Any] | None:
 
 
 async def main(stop: asyncio.Event) -> None:
+    telemetry.install()
     await db.open_pool(size=2)
     reader = asyncio.create_task(_read_forever(stop))
     await stop.wait()

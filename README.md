@@ -125,8 +125,9 @@ flowchart LR
   відповідає `202`. Публікатор надсилає подію в Kafka (`acks=all`). Обробник викликає страхову з ключем = id
   операції. Результат, стан запису, сповіщення й позначка `processed_event` фіксуються однією транзакцією, позиція
   Kafka – після неї.
-- **Сповіщення (Web ЛР5).** Клієнт отримує одноразовий квиток (30 с) і підключається до шлюзу. Кожен шлюз читає
-  весь топік `notifications` і пише своїм з'єднанням. Історія з суцільними позиціями лежить у базі, тож клієнт
+- **Сповіщення (Web ЛР5).** Клієнт отримує одноразовий квиток (30 с) і підключається до шлюзу (WebSocket або SSE –
+  за прапорцем). Кожен шлюз читає весь топік `notifications` і пише своїм з'єднанням; за `DELIVERY_MODE=routed` топік
+  читає `router` і надсилає подію лише шлюзам адресата. Історія з суцільними позиціями лежить у базі, тож клієнт
   дочитує прогалини від курсора.
 - **Кол-центр (DPC ЛР1, ЛР3).** `api` ставить запит в обмежену чергу (повна – одразу `429`). Диспетчер подає задачу
   в Ray (не більше 4 незавершених). Задача перевіряє поліс і надсилає ефект приймачу. Приймач атомарно займає слоти
@@ -166,13 +167,14 @@ flowchart LR
 | `frontend/` | Єдиний клієнт: `src/core/` – спільне, `src/site/` – сайт, `src/callcenter/` – кол-центр |
 | `web/server/app/` | Сервер Web. Той самий образ запускає `publisher`, `worker` і шлюзи; `auth/` – вхід (ЛР3) |
 | `web/configs/` | nginx, Kafka, Grafana, Prometheus, Swarm |
-| `web/tools/` | Симулятор страхової `external-sim/`, стороння сторінка `evil-origin/` (О3.3), `rolling-update.sh` (О6.4) |
-| `web/docs/` | Збережені запити клієнта N (`client-v1.json`) для О6.2 |
+| `web/docs/`, `DPC/docs/` | Збережені запити клієнта N для О6.2; архітектурні рішення (Д6.1, Д6.3) |
+| `web/tools/` | Канарка `canary.py` (Д6.2), симулятор страхової `external-sim/`, стороння сторінка `evil-origin/` (О3.3), `rolling-update.sh` (О6.4) |
 | `DPC/api/app/` | Сервер DPC: черга й Ray (ЛР1, ЛР3), розрахунок (ЛР2), звіт (ЛР4), панель (ЛР5), координація (ЛР6) |
-| `DPC/spark/` | Запускач задач і задачі `report.py`, `reference.py`, `stream.py` |
+| `DPC/spark/` | Запускач задач і задачі `report.py`, `reference.py`, `stream.py`, `sessions.py` |
 | `DPC/coordinator/` | Координатор ролі ЛР6 |
 | `DPC/tools/` | Генератори даних ЛР4–ЛР5, подавання подій у Kafka, спостерігач etcd |
 | `web/experiments/`, `DPC/experiments/`, `experiments/joint/` | Досліди |
+| `experiments/swarm/` | Кластер Docker Swarm на одній машині для Д6.4 обох курсів |
 | `web/results/`, `DPC/results/`, `experiments/joint/results/` | Свідчення: `summary.json`, плани, журнали |
 | `experiments/check_all.py` | Усі перевірки «так/ні» однією командою |
 
@@ -186,7 +188,7 @@ Node.js 22 (лінтер контракту).
 
 ```bash
 cp web/.env.example web/.env && cp DPC/.env.example DPC/.env
-docker compose up -d --build nginx api publisher worker external-sim         # Web ЛР1–ЛР6, DPC ЛР1–ЛР3
+docker compose up -d --build nginx api publisher worker external-sim flags router  # Web ЛР1–ЛР6, DPC ЛР1–ЛР3
 docker compose up -d --build spark-runner spark-worker-1 spark-worker-2      # DPC ЛР4
 docker compose up -d --build stream                                          # DPC ЛР5
 docker compose up -d --build coordinator-a coordinator-b                     # DPC ЛР6
@@ -282,9 +284,8 @@ WebSocket через :8080 відповідає 502. Виправлення – 
 | О4.4. Керовані відмови | `publisher_before_send`, `after_external_before_commit` | 7.27: 4/4 |
 | О4.5. Клієнт | [coverage.js](frontend/src/site/coverage.js): опитування не частіше `Retry-After`, ліміт 90 с | 7.29: 4/4 |
 | Д4.1–Д4.2. CloudEvents, AsyncAPI | `envelope()` в [outbox.py](web/server/app/outbox.py); [asyncapi.yaml](web/asyncapi.yaml) | `npx @asyncapi/cli validate web/asyncapi.yaml` – 0 помилок |
+| Д4.3. Наскрізна траса | [telemetry.py](web/server/app/telemetry.py): `traceparent` зберігається в конверті outbox і йде заголовком Kafka; відрізки HTTP, публікатора, обробника, виклику страхової та шлюзу | 7.55: 4/4 |
 | Д4.4. Карантин | `Worker.quarantine()`, [dlq.py](web/server/app/dlq.py): 5 звернень, далі `domain-events.dlq` | 7.28: 6/6 |
-
-Д4.3 не виконано.
 
 ### Web ЛР5. Сповіщення через WebSocket
 
@@ -294,10 +295,12 @@ WebSocket через :8080 відповідає 502. Виправлення – 
 | О5.2. Два шлюзи (Ядро) | [gateway.py](web/server/app/gateway.py), [connections.py](web/server/app/connections.py): кожен шлюз – власна група споживачів | 7.30 |
 | О5.3. Стрічка й відновлення | [feed.py](web/server/app/feed.py): суцільні позиції, межа `head`, `?after=` | 7.30: 36 сповіщень без пропусків і повторів |
 | О5.4. Клієнт | [notifications.js](frontend/src/site/notifications.js) | 7.32: 5/5 |
+| Д5.1. Адресна маршрутизація | `DELIVERY_MODE=routed`: реєстр з орендою [routes.py](web/server/app/routes.py), надсилання [router.py](web/server/app/router.py) | 7.56: 5/5 |
+| Д5.2. Присутність | [presence.py](web/server/app/presence.py) – з того самого реєстру; [presence.js](frontend/src/site/presence.js) | 7.57: 3/3 |
+| Д5.3. Server-Sent Events | [sse.py](web/server/app/sse.py): `GET /v1/sse`, історію після курсора дочитує сервер; [channels.js](frontend/src/site/channels.js) | 7.58: 9/9 |
+| Д5.4. 100 з'єднань і пам'ять | `GET /v1/connections`: `ws`, `sse`, `rss_mb` | 7.59: 50/50; 39–78 КБ на з'єднання |
 | Д5.5–Д5.7. Heartbeat, повільний клієнт, балансування | ping 20 с / межа 45 с; черга `SEND_BUFFER` 64 → 1013; `least_conn` без `max_fails` і `resolve` | 7.31: 7/7 |
 | Д5.8. Застарілий курсор | `trim_once()` і `410` у [feed.py](web/server/app/feed.py) | 7.30 |
-
-Д5.1–Д5.4 не виконано.
 
 ### Web ЛР6. Зміна системи та поступове оновлення
 
@@ -309,6 +312,13 @@ WebSocket через :8080 відповідає 502. Виправлення – 
 | О6.2. Сумісність | [client-v1.json](web/docs/client-v1.json); `upgrade()` у [worker.py](web/server/app/worker.py) | 7.39: 8/8 |
 | О6.3. Готовність і завершення (Ядро) | [serve.py](web/server/app/serve.py), [lifecycle.py](web/server/app/lifecycle.py), `drain()` у [gateway.py](web/server/app/gateway.py) | 7.40: 11/11 |
 | О6.4. Поступове оновлення | [rolling-update.sh](web/tools/rolling-update.sh), [rolling_check.py](web/experiments/lab6/rolling_check.py) | 7.41: 0 технічних помилок |
+| Д6.1. Архітектурне рішення | [ADR-001](web/docs/adr-001-notification-routing.md): сповіщення лише шлюзам адресата | 7.56 |
+| Д6.2. Канаркове оновлення | [canary.py](web/tools/canary.py): кроки 10, 50 %, рішення за часткою 5xx і p95; `split_clients` за токеном у [nginx.conf](web/configs/nginx/nginx.conf) | 7.60: 6/6 |
+| Д6.3. Сервіс прапорців | flagd, [flags.json](web/configs/flags/flags.json) → `GET /v1/client-config` – [client_config.py](web/server/app/client_config.py) | 7.61: 5/5 |
+| Д6.4. Кілька вузлів | Docker Swarm: [stack.yaml](web/configs/swarm/stack.yaml), [опис](web/configs/swarm/README.md) | 7.62: @WSWARM@ |
+
+`visit-types` лишається в базі: його вмикання залежить від міграцій і версій писачів. У flagd – операційний прапорець
+`notification-channel` (WebSocket чи SSE), який від даних не залежить.
 
 План «розширення – міграція – скорочення»:
 
@@ -369,6 +379,7 @@ WebSocket через :8080 відповідає 502. Виправлення – 
 | О4.3. Незалежний еталон (Ядро) | [reference.py](DPC/spark/jobs/reference.py): pyarrow + словники Python | 7.23: 0 розбіжностей |
 | О4.4, Д4.1, Д4.2. План, перекіс, broadcast | `skew=aqe \| salt`, `join=broadcast \| shuffle` | 7.24: найбільша частина 3,63 → 0,95 млн |
 | О4.5. Втрата виконавця | Відновлення засобами Spark | 7.25: 3/3, звіт = еталону |
+| Д4.4. Вплив одного фактора | [partitions.py](DPC/experiments/lab4/partitions.py): кількість частин від 4 до 1024 | 7.63 |
 | Д4.3. Атомарна публікація | `runs/<run>/` + `os.replace` вказівника `CURRENT` | 7.23: часткових читань 0 |
 
 AQE ділить перекошену частину лише з `forceOptimizeSkewedJoin`. Групування використовує розподіл з'єднання, і без
@@ -383,6 +394,8 @@ AQE ділить перекошену частину лише з `forceOptimizeS
 | О5.3. Допустиме запізнення | `WATERMARK_MINUTES`, [lateness.py](DPC/experiments/lab5/lateness.py) | 7.34 |
 | О5.4. Відновлення (Ядро) | `write_batch`: облік `(query, batch_id)` + upsert в одній транзакції | 7.35: повтор пакета розпізнано |
 | О5.5. Пакетний розрахунок (Ядро) | [arrivals_batch.py](DPC/api/app/arrivals_batch.py): весь топік без Spark | 7.33, 7.35: панель = пакету |
+| Д5.1. Другий профіль вікна | `STREAM_PROFILE=sliding`: 30 хв із кроком 10 хв | 7.64: 4/4 |
+| Д5.2. Власний стан із тайм-аутом | `STREAM_PROFILE=session`: [sessions.py](DPC/spark/jobs/sessions.py), `applyInPandasWithState`; `GET /v1/panel/sessions` | 7.65: 4/4 |
 
 Топік має одну партицію, бо watermark Spark – максимум за партиціями. З кількома партиціями події тієї, що відстає,
 ставали запізнілими.
@@ -394,6 +407,10 @@ AQE ділить перекошену частину лише з `forceOptimizeS
 | О6.1. Роль через оренду (Ядро) | [role.py](DPC/coordinator/role.py), [main.py](DPC/coordinator/main.py): CAS на `version = 0`, TTL 5 с, продовження кожні TTL/3 | 7.36: 3/3 |
 | О6.2. Перевірка покоління (Ядро) | [coordination.py](DPC/api/app/coordination.py), [waitlist.py](DPC/api/app/waitlist.py): рядок ролі `FOR UPDATE` / `FOR SHARE`, дедуплікація `(покоління, operation_id)` | 7.37 |
 | О6.3. Старий власник, історія | `GET /v1/history`, [history_check.py](DPC/experiments/lab6/history_check.py) | 7.37: 6/6 |
+| Д6.1. Лінеаризовність регістра | [linearize.py](DPC/experiments/lab6/linearize.py): пошук Вінга–Гонга з відсіканням Лоу, операції без відповіді – «невідомо» | 7.66: 4/4 |
+| Д6.2. Годинники Лемпорта | [clock.py](DPC/coordinator/clock.py), заголовок `Lamport-Time`, `coord_clock` ([018](migrations/018_dpc_profiles_lamport.sql)) | 7.67: 5/5 |
+| Д6.3. Архітектурне рішення | [ADR-001](DPC/docs/adr-001-role-lease-and-fencing.md): роль за відмови цілого вузла | 7.68 |
+| Д6.4. Кілька вузлів | Docker Swarm: [stack.yaml](DPC/configs/swarm/stack.yaml), [опис](DPC/configs/swarm/README.md) | 7.68: @DSWARM@ |
 
 Ресурс відповідає `OK` / `REPLAY` (200), `STALE` / `UNREGISTERED` / `CONFLICT` (409). Відмови пишуться в
 `coord_history` тією самою транзакцією. Координатор, що отримав `STALE`, віддає роль.
@@ -403,7 +420,7 @@ AQE ділить перекошену частину лише з `forceOptimizeS
 Перевірки «так/ні» обох курсів запускає одна команда (кілька хвилин, **скидає дані сайту й тестові дні**):
 
 ```bash
-python experiments/check_all.py --reset          # --only web | dpc | joint
+python experiments/check_all.py --reset          # --only web | dpc | swarm | joint
 ```
 
 Спільні умови: одна машина (Intel Core i5-12400F, 6 ядер, Docker Desktop на WSL2), демодані з міграцій. Режими без
@@ -465,6 +482,20 @@ python experiments/check_all.py --reset          # --only web | dpc | joint
 | 7.52 | Актори й задачі Ray (DPC Д3.1) | `python DPC/experiments/lab3/actors_vs_tasks.py` | Задачі 14,3 / актори 15,1 запиту/с, p95 4,3 / 4,1 с; відмова: 2 доставки, 1 бронювання в обох – [actors-vs-tasks](DPC/results/lab3/actors-vs-tasks/summary.json) |
 | 7.53 | ЛР2 через Ray (DPC Д3.2) | `python DPC/experiments/lab3/ray_compute.py` | Таблиця нижче – [ray-compute](DPC/results/lab3/ray-compute/summary.json) |
 | 7.54 | Ідемпотентність API кол-центру (DPC Д3.3) | `python DPC/experiments/lab3/idempotency_check.py` | 4/4: повтор – 202 з тим самим `id` і `Idempotent-Replayed: true`; інше тіло – 409; 20 одночасних – 1 запит, слот зайнято один раз – [idempotency](DPC/results/lab3/idempotency/summary.json) |
+| 7.55 | Наскрізна траса (Web Д4.3) | `python web/experiments/lab4/trace_check.py` | Один `trace_id` від HTTP до шлюзу, 5 процесів; обробка 3 025 мс, з них 3 004 – страхова; повторна публікація: 2 обробки, 1 виклик – [trace](web/results/lab4/trace/summary.json) |
+| 7.56 | Адресна маршрутизація (Web Д5.1) | `python web/experiments/lab5/routing_check.py` | 30 подій: `broadcast` – 30 на кожному шлюзі, `routed` – по 10. Запізніле видалення: свій запис – 5 із 5 доставлено, «всі маршрути користувача» – 0 із 5 – [routing](web/results/lab5/routing/summary.json) |
+| 7.57 | Присутність (Web Д5.2) | `python web/experiments/lab5/presence_check.py` | Дві вкладки, закриття, доступ за роллю; без Redis – 503, сповіщення йдуть – [presence](web/results/lab5/presence/summary.json) |
+| 7.58 | SSE (Web Д5.3) | `python web/experiments/lab5/sse_check.py` | 360 подій без пропусків і повторів; `Last-Event-ID`; клієнт, що не читає, закритий за 10,9 с – [sse](web/results/lab5/sse/summary.json) |
+| 7.59 | 100 з'єднань і пам'ять (Web Д5.4) | `python web/experiments/lab5/capacity.py` | 50/50; на з'єднання: `ws` 39 КБ, `ws` зі стисненням 73–78 КБ, `sse` 60 КБ; RSS 89 → 92 МБ – [capacity](web/results/lab5/capacity/summary.json) |
+| 7.60 | Канаркове оновлення (Web Д6.2) | `python web/experiments/lab6/canary_check.py` | Справна: 3,3 і 43,3 % запитів за ваги 10 і 50 %, 0 помилок. Несправна: відхилено на першому кроці, помилки бачили 6 із 40 користувачів – [canary](web/results/lab6/canary/summary.json) |
+| 7.61 | Сервіс прапорців (Web Д6.3) | `python web/experiments/lab6/flag_service_check.py` | 30 % → 21 із 60, однаково на `app-a` й `app-b`; зміна діє за 1,6 с; без flagd – останнє відоме значення – [flag-service](web/results/lab6/flag-service/summary.json) |
+| 7.62 | Кілька вузлів, оновлення оркестратором (Web Д6.4) | `python web/experiments/lab6/swarm_update.py` | @WSWARMROW@ – [swarm](web/results/lab6/swarm/summary.json) |
+| 7.63 | Кількість частин (DPC Д4.4) | `python DPC/experiments/lab4/partitions.py` | Таблиця нижче – [partitions](DPC/results/lab4/partitions/summary.json) |
+| 7.64 | Ковзне вікно (DPC Д5.1) | `python DPC/experiments/lab5/sliding_check.py` | 1 242 події: 162 фіксовані й 495 ковзних вікон, кожна подія – у трьох. Сплеск на межі 11:00 бачить лише ковзне – [sliding](DPC/results/lab5/sliding/summary.json) |
+| 7.65 | Сеанси з тайм-аутом (DPC Д5.2) | `python DPC/experiments/lab5/session_check.py` | 43 сеанси = розрахунку без Spark; запізніла подія злила два сеанси після `kill`; наприкінці в стані 1 ключ – [session](DPC/results/lab5/session/summary.json) |
+| 7.66 | Лінеаризовність (DPC Д6.1) | `python DPC/experiments/lab6/linearizability.py` | Кластер із 3 etcd: смерть лідера – лінеаризовно (45 операцій без відповіді); `serializable` на відрізаному вузлі – ні, контрприклад із 3 операцій – [linearizability](DPC/results/lab6/linearizability/summary.json) |
+| 7.67 | Годинники Лемпорта (DPC Д6.2) | `python DPC/experiments/lab6/lamport.py` | Час зростає вздовж кожного повідомлення й передачі ролі; події B під час паузи A пізніші, але мають менший час – [timeline](DPC/results/lab6/lamport/timeline.txt) |
+| 7.68 | Відмова цілого вузла (DPC Д6.4) | `python DPC/experiments/lab6/node_failure.py` | @DSWARMROW@ – [node-failure](DPC/results/lab6/node-failure/summary.json) |
 
 **7.50. Монте-Карло проти інтегрування.** Похибка частки P(S > 24) для k = 26, середня за 5 зерен:
 n = 2·10⁴ / 8·10⁴ / 3,2·10⁵ / 1,28·10⁶ – 2,2·10⁻² / 1,7·10⁻² / 6,0·10⁻³ / 2,5·10⁻³. У 64 рази більше вибірок дають
@@ -543,9 +574,10 @@ AQE вирівняв частини найкраще. Broadcast найшвидш
 
 ## 8. Межі гарантій і керовані відмови
 
-**Що досліди не охоплюють.** Усе перевірено на одній машині, по одній відмові за раз. Не досліджувалися відмови
-брокера чи бази під час обробки, відмова вузла Ray або `ray-head`, втрата координатора Spark, кластер etcd і
-розділення мережі. Інваріант 1 перевірено на 20 запитах на 1 слот і 100 запитах на 50 слотів.
+**Що досліди не охоплюють.** Усе перевірено на одній машині, по одній відмові за раз; вузли Swarm – це контейнери
+(`docker:dind`), тож мережа між ними справжніх затримок не має. Не досліджувалися відмови брокера чи бази під час
+обробки, відмова `ray-head`, вузла з базою та координатора Spark. Розділення мережі перевірено лише для окремого
+кластера etcd (7.66); etcd проєкту – один вузол. Інваріант 1 перевірено на 20 запитах на 1 слот і 100 запитах на 50 слотів.
 
 **Web**
 
@@ -558,7 +590,11 @@ AQE вирівняв частини найкраще. Broadcast найшвидш
 - Обробник один і працює послідовно, тож повтори (до ~70 с на подію) затримують інші події розділу. Карантин
   розбирають вручну.
 - Канал WebSocket доставляє за принципом «найкраща спроба». Гарантію «без пропусків» дає стрічка в базі разом із
-  протоколом межі. Кожен шлюз читає всі сповіщення.
+  протоколом межі. Типово кожен шлюз читає всі сповіщення; `DELIVERY_MODE=routed` надсилає лише шлюзам адресата, але
+  `router` один, а після загибелі шлюзу маршрут і присутність до 15 с застарілі.
+- SSE не має pong: зниклого клієнта шлюз помічає лише за невдалим записом.
+- Канарка: користувача закріплено за версією за токеном, тож частка запитів (3,3 % за ваги 10 %) залежить від
+  активності тих, хто в неї потрапив. На малій кількості користувачів вона помітно відхиляється від ваги.
 - Якщо Redis недоступний, ліміти не діють: на правильність це не впливає, підбір пароля стримує лише bcrypt.
   З'єднання без TLS. Прямі порти 8001/8002 потрібні лише для дослідів.
 - ЛР6: перевірку перед прапорцем роблять лише `flags enable` і досліди, список писачів задано вручну. Коректне
@@ -574,6 +610,10 @@ AQE вирівняв частини найкраще. Broadcast найшвидш
   відкидається мовчки, її видно лише в `dropped_by_watermark`.
 - Роль: запис старого власника між захопленням у etcd і реєстрацією покоління буде прийнято (у вимірах проміжок
   ≤ 0,08 с). Ресурс довіряє поколінню з токеном API. Пропозиція не резервує слот.
+- Перевірка лінеаризовності не знайшла порушень у записаних історіях, а не довела їх відсутність. Менший час Лемпорта
+  не означає, що подія була причиною. Годинник координатора починається з нуля після перезапуску.
+- Сеанс, що триває, видно лише після його завершення. Кількість сеансів за дні з малою кількістю подій залежить від
+  вибраної паузи (15 хв).
 
 **Керовані відмови.** Відмова вмикається файлом-прапорцем (`docker compose exec <служба> touch /faults/<назва>`).
 Спрацювання видно в журналі як `fault.hit`, файл прибирається сам, Docker перезапускає процес. Скрипти дослідів

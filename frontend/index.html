@@ -82,6 +82,7 @@
                         <h3>Сповіщення</h3>
                         <div class="hint" id="notif-status">—</div>
                         <div class="hint" id="notif-stats"></div>
+                        <div class="hint" id="registry-online"></div>
                         <ul class="notif-list" id="notif-list"></ul>
                     </div>
                 </div>
@@ -146,6 +147,17 @@
                             </table>
                         </div>
                         <div id="registry-result"></div>
+                    </div>
+                    <div class="card">
+                        <h2>У мережі: <span id="presence-count">—</span></h2>
+                        <p class="hint">Користувачі з відкритим каналом сповіщень. Оновлюється кожні 10 с; після обриву зв'язку
+                            користувач зникає з переліку із затримкою.</p>
+                        <div class="table-wrap" style="max-height:320px">
+                            <table>
+                                <thead><tr><th>ім'я</th><th>роль</th><th>стан</th><th class="num">з'єднань</th><th>востаннє</th></tr></thead>
+                                <tbody id="presence-rows"><tr class="empty"><td colspan="5">—</td></tr></tbody>
+                            </table>
+                        </div>
                     </div>
                 </section>
 

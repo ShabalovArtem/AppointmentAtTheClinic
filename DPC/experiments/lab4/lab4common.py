@@ -1,13 +1,12 @@
 """Спільне для дослідів DPC ЛР4: запуск звіту через API, очікування, еталон, порівняння за ключами."""
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab3"))
-from lab3common import API, ROOT, call, compose, save, utf8_stdout  # noqa: E402, F401
+from lab3common import API, ROOT, call, compose, save, save_text, utf8_stdout  # noqa: E402, F401
 
 KEY = ("doctor_id", "weekday")
 EXACT = ("specialty", "visits", "no_shows", "attended", "late_sum")
@@ -38,6 +37,8 @@ def wait_report(run: str, timeout: float = 900.0) -> dict:
         status, data = call("GET", "/v1/reports/main")
         if status == 200 and data["job"] and data["job"]["run"] == run and data["state"] != "running":
             return data
+        if status == 200 and data["job"] and data["job"]["run"] > run:  # ім'я запуску починається з часу
+            raise SystemExit(f"report {run} was superseded by {data['job']['run']}: someone else refreshes the report")
         time.sleep(2)
     raise SystemExit(f"report {run} did not finish in {timeout} s")
 
@@ -100,10 +101,3 @@ def skew_stage(metrics: dict) -> dict | None:
         "records_max_to_median": round(records[-1] / records[2], 1) if records[2] else None,
         "shuffle_read_records": stage["shuffle_read_records"],
     }
-
-
-def save_text(out: str, name: str, text: str) -> Path:
-    target = ROOT / os.environ.get("RESULTS_ROOT", "") / out
-    target.mkdir(parents=True, exist_ok=True)
-    (target / name).write_text(text, encoding="utf-8")
-    return target / name

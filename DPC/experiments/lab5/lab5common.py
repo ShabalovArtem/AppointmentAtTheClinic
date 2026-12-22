@@ -69,9 +69,10 @@ class Feed:
 
 
 def stream_env(query: str, topic: str, watermark: int = 10, dedup: bool = True, sink: str = "idempotent",
-               max_offsets: int = 0) -> dict[str, str]:
+               max_offsets: int = 0, **profile: str) -> dict[str, str]:
+    """profile - STREAM_PROFILE і параметри профілю (Д5.1, Д5.2); типово фіксоване вікно."""
     return {"STREAM_QUERY": query, "EVENTS_TOPIC": topic, "WATERMARK_MINUTES": str(watermark),
-            "DEDUP": "on" if dedup else "off", "SINK": sink, "MAX_OFFSETS_PER_TRIGGER": str(max_offsets)}
+            "DEDUP": "on" if dedup else "off", "SINK": sink, "MAX_OFFSETS_PER_TRIGGER": str(max_offsets), **profile}
 
 
 def start_stream(env: dict[str, str], recreate: bool = True, timeout: float = 180) -> None:
@@ -151,6 +152,14 @@ def batch(name: str) -> dict:
     status, data = call("GET", f"/v1/panel/batch?query={name}")
     if status != 200:
         raise SystemExit(f"panel/batch {name}: {status} {data}")
+    return data
+
+
+def sessions(name: str, source: str = "") -> dict:
+    """source = "/batch" - розрахунок без Spark."""
+    status, data = call("GET", f"/v1/panel/sessions{source}?query={name}")
+    if status != 200:
+        raise SystemExit(f"panel/sessions{source} {name}: {status} {data}")
     return data
 
 

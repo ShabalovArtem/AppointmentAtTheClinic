@@ -92,3 +92,10 @@ def save(out: str, name: str, data) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     (target / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return target / name
+
+
+def save_text(out: str, name: str, text: str) -> Path:
+    target = ROOT / os.environ.get("RESULTS_ROOT", "") / out
+    target.mkdir(parents=True, exist_ok=True)
+    (target / name).write_text(text, encoding="utf-8")
+    return target / name

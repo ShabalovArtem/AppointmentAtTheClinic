@@ -7,10 +7,11 @@ import {startAuth} from "./auth.js";
 import {loadAllBookings} from "./bookings.js";
 import {loadDoctors} from "./catalog.js";
 import {onNotification, setNotificationsUser} from "./notifications.js";
+import {loadPresence} from "./presence.js";
 import {loadRegistry} from "./registry.js";
 import "./trace.js";
 
-const onOpen = {mine: loadAllBookings, registry: loadRegistry, access: openAccess};
+const onOpen = {mine: loadAllBookings, registry: () => { loadRegistry(); loadPresence(); }, access: openAccess};
 const tabs = [...document.querySelectorAll(".subtabs button")];
 
 function openPane(name) {
@@ -22,6 +23,7 @@ function openPane(name) {
 /** Вкладки за роллю; якщо поточна стала недоступною — каталог. */
 function applyRole(user) {
     setNotificationsUser(user);
+    loadPresence();
     for (const tab of tabs) {
         const {role} = tab.dataset;
         tab.hidden = Boolean(role) && user?.role !== role;

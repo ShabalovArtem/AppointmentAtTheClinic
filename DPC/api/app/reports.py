@@ -38,6 +38,7 @@ class RefreshRequest(BaseModel):
     skew: Literal["none", "aqe", "salt"] = "none"  # О4.4, Д4.1
     salt_buckets: int = Field(8, ge=2, le=64)
     partitions: int = Field(64, ge=1, le=2000)
+    coalesce: bool = True  # Д4.4: False - AQE не об'єднує малі частини, їх рівно partitions
     split_size: str = Field("8m", pattern=r"^[1-9][0-9]{0,4}[kmg]$")
 
 
@@ -123,7 +124,7 @@ async def refresh(response: Response, body: Annotated[RefreshRequest | None, Bod
     manifest = await asyncio.to_thread(_manifest, req.dataset)
     args = ["--dataset", str(DATASETS_DIR / req.dataset), "--out", str(REPORT_DIR), "--run", "{run}",
             "--join", req.join, "--skew", req.skew, "--salt-buckets", str(req.salt_buckets),
-            "--partitions", str(req.partitions), "--split-size", req.split_size]
+            "--partitions", str(req.partitions), *([] if req.coalesce else ["--no-coalesce"]), "--split-size", req.split_size]
     job = await _start("report.py", args)
     if job is None:
         raise Problem(409, "report-running", "The report is already being refreshed", headers={"Retry-After": "5"})

@@ -33,8 +33,12 @@ async def send(
     )
 
 
+def header(record: ConsumerRecord, name: str) -> str | None:
+    return next((value.decode(errors="replace") for key, value in record.headers if key == name), None)
+
+
 async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], Awaitable[None]],
-                  stop: asyncio.Event | None = None) -> None:
+                  stop: asyncio.Event | None = None, offset_reset: str = "earliest") -> None:
     """Read `topic` in `group_id`; the offset of a record is committed only after `handle` returned.
 
     If `handle` raises, the offset is not committed and the process stops: after a restart the
@@ -47,7 +51,7 @@ async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], 
         bootstrap_servers=config.KAFKA_BOOTSTRAP,
         group_id=group_id,
         enable_auto_commit=False,
-        auto_offset_reset="earliest",
+        auto_offset_reset=offset_reset,  # only for a group without a committed offset
     )
     await consumer.start()
     try:

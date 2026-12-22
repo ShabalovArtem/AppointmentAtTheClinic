@@ -1,0 +1,228 @@
+{
+  "passed": 3,
+  "total": 3,
+  "checks": [
+    {
+      "check": "ws: 100 з'єднань поділено порівну (least_conn), кожне отримало всі сповіщення",
+      "ok": true,
+      "evidence": {
+        "kind": "ws",
+        "distribution": {
+          "gateway-b": 50,
+          "gateway-a": 50
+        },
+        "complete": 100,
+        "rss_mb_by_connections": {
+          "gateway-a": [
+            [
+              0,
+              88.5
+            ],
+            [
+              10,
+              89.1
+            ],
+            [
+              20,
+              89.4
+            ],
+            [
+              30,
+              89.8
+            ],
+            [
+              40,
+              90.1
+            ],
+            [
+              50,
+              90.5
+            ]
+          ],
+          "gateway-b": [
+            [
+              0,
+              88.7
+            ],
+            [
+              10,
+              89.4
+            ],
+            [
+              20,
+              89.7
+            ],
+            [
+              30,
+              90.0
+            ],
+            [
+              40,
+              90.4
+            ],
+            [
+              50,
+              90.7
+            ]
+          ]
+        },
+        "kb_per_connection": {
+          "gateway-a": 39.2,
+          "gateway-b": 38.9
+        },
+        "rss_after_notifications_mb": {
+          "gateway-a": 90.5,
+          "gateway-b": 90.8
+        }
+      }
+    },
+    {
+      "check": "ws-deflate: 100 з'єднань поділено порівну (least_conn), кожне отримало всі сповіщення",
+      "ok": true,
+      "evidence": {
+        "kind": "ws-deflate",
+        "distribution": {
+          "gateway-a": 50,
+          "gateway-b": 50
+        },
+        "complete": 100,
+        "rss_mb_by_connections": {
+          "gateway-a": [
+            [
+              0,
+              88.7
+            ],
+            [
+              10,
+              89.4
+            ],
+            [
+              20,
+              89.8
+            ],
+            [
+              30,
+              90.6
+            ],
+            [
+              40,
+              91.5
+            ],
+            [
+              50,
+              92.3
+            ]
+          ],
+          "gateway-b": [
+            [
+              0,
+              88.6
+            ],
+            [
+              10,
+              89.2
+            ],
+            [
+              20,
+              89.8
+            ],
+            [
+              30,
+              90.6
+            ],
+            [
+              40,
+              91.5
+            ],
+            [
+              50,
+              92.4
+            ]
+          ]
+        },
+        "kb_per_connection": {
+          "gateway-a": 73.4,
+          "gateway-b": 78.1
+        },
+        "rss_after_notifications_mb": {
+          "gateway-a": 92.5,
+          "gateway-b": 92.5
+        }
+      }
+    },
+    {
+      "check": "sse: 100 з'єднань поділено порівну (least_conn), кожне отримало всі сповіщення",
+      "ok": true,
+      "evidence": {
+        "kind": "sse",
+        "distribution": {
+          "gateway-a": 50,
+          "gateway-b": 50
+        },
+        "complete": 100,
+        "rss_mb_by_connections": {
+          "gateway-a": [
+            [
+              0,
+              89.0
+            ],
+            [
+              10,
+              89.8
+            ],
+            [
+              20,
+              90.3
+            ],
+            [
+              30,
+              90.9
+            ],
+            [
+              40,
+              91.4
+            ],
+            [
+              50,
+              92.0
+            ]
+          ],
+          "gateway-b": [
+            [
+              0,
+              88.7
+            ],
+            [
+              10,
+              89.6
+            ],
+            [
+              20,
+              90.1
+            ],
+            [
+              30,
+              90.7
+            ],
+            [
+              40,
+              91.2
+            ],
+            [
+              50,
+              91.7
+            ]
+          ]
+        },
+        "kb_per_connection": {
+          "gateway-a": 59.7,
+          "gateway-b": 59.7
+        },
+        "rss_after_notifications_mb": {
+          "gateway-a": 92.0,
+          "gateway-b": 91.8
+        }
+      }
+    }
+  ]
+}

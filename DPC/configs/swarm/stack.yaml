@@ -1,5 +1,8 @@
 # D6.4: Ray and the coordinators on several machines (README.md of this folder).
-#   docker stack deploy -c configs/swarm/stack.yaml dpc
+# From the root of the joint project on the manager node:
+#   docker stack deploy -c DPC/configs/swarm/stack.yaml dpc
+# The node with label db=true keeps everything that cannot move: database, etcd, api, ray-head. Ray workers and
+# coordinators run on the other nodes, one per node: such a node may be lost as a whole.
 
 x-env: &env
   DATABASE_URL: postgresql://app:app@postgres:5432/app
@@ -7,6 +10,10 @@ x-env: &env
   RAY_ADDRESS: ray://ray-head:10001
   ETCD_URL: http://etcd:2379
   EXECUTION: ray
+  RECEIVER_URL: http://api:8000
+  RAY_TASK_CPUS: "1"  # 4 tasks in flight fill both workers
+  RECEIVER_DELAY_MS: ${RECEIVER_DELAY_MS:-0}
+  COORD_ROLE: assigner
   FAULTS: "off"  # enable with faults.yaml and a shared filesystem; see README
 
 x-api-image: &api-image ${REGISTRY:-localhost:5000}/project-dpc-api:${APP_TAG:-dev}
@@ -18,7 +25,9 @@ services:
       <<: *env
       INSTANCE: api
     ports:
-      - "8000:8000"
+      - target: 8000
+        published: 8000
+        mode: host
     deploy:
       placement:
         constraints:
@@ -33,13 +42,15 @@ services:
       - --port=6379
       - --ray-client-server-port=10001
       - --dashboard-host=0.0.0.0
-      - --num-cpus=1
+      - --num-cpus=0  # no tasks on the node that must not be lost
       - --block
     environment:
       <<: *env
       INSTANCE: ray-head
     ports:
-      - "8265:8265"
+      - target: 8265
+        published: 8265
+        mode: host
     deploy:
       placement:
         constraints:
@@ -60,6 +71,8 @@ services:
       replicas: 2
       placement:
         max_replicas_per_node: 1
+        constraints:
+          - node.labels.db != true
 
   coordinator:
     image: ${REGISTRY:-localhost:5000}/project-dpc-coordinator:${APP_TAG:-dev}
@@ -68,11 +81,15 @@ services:
       API_URL: http://api:8000
       API_TOKEN: dev-token
       LEASE_TTL_S: "5"
+      WORK_DAYS: ${WORK_DAYS:-}
+      WRITE_DELAY_MS: ${WRITE_DELAY_MS:-0}
       INSTANCE: "coordinator-{{.Task.Slot}}"
     deploy:
       replicas: 2
       placement:
         max_replicas_per_node: 1
+        constraints:
+          - node.labels.db != true
 
   migrate:
     image: ${REGISTRY:-localhost:5000}/project-dpc-migrate:${APP_TAG:-dev}

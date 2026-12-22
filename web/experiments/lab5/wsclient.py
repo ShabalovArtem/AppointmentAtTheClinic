@@ -11,6 +11,7 @@ import os
 import socket
 import struct
 import time
+import zlib
 from urllib.parse import urlsplit
 
 
@@ -31,9 +32,10 @@ class Closed(Exception):
 
 class WS:
     def __init__(self, url: str, origin: str | None = "http://localhost:8081", rcvbuf: int | None = None,
-                 timeout: float = 10.0, auto_pong: bool = True) -> None:
+                 timeout: float = 10.0, auto_pong: bool = True, deflate: bool = False) -> None:
         parts = urlsplit(url)
         self.auto_pong = auto_pong
+        self._inflate = zlib.decompressobj(-15) if deflate else None  # стиснення кадрів, як у браузері (Д5.4)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if rcvbuf:  # малий буфер прийому — повільний клієнт швидше впирається в TCP-вікно
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
@@ -43,6 +45,8 @@ class WS:
         target = parts.path + (f"?{parts.query}" if parts.query else "")
         lines = [f"GET {target} HTTP/1.1", f"Host: {parts.hostname}:{parts.port or 80}", "Upgrade: websocket",
                  "Connection: Upgrade", f"Sec-WebSocket-Key: {key}", "Sec-WebSocket-Version: 13"]
+        if deflate:
+            lines.append("Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits")
         if origin:
             lines.append(f"Origin: {origin}")
         self.sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
@@ -79,6 +83,8 @@ class WS:
         data = self._read(length)
         if mask:
             data = bytes(c ^ mask[i % 4] for i, c in enumerate(data))
+        if b1 & 0x40:  # RSV1: стиснутий кадр
+            data = self._inflate.decompress(data + b"\x00\x00\xff\xff")
         return b1 & 0x0F, data
 
     def _send(self, opcode: int, data: bytes) -> None:

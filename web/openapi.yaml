@@ -7,6 +7,7 @@
 #     кадри каналу й події топіка notifications — у asyncapi.yaml.
 #   - ЛР6: типи прийому (visit_type, GET /v1/visit-types) за прапорцем visit-types; зміни лише додають поля й маршрути,
 #     тож клієнт 1.x працює з сервером 2.x (web/docs/client-v1.json). /health віддає версію коду, /ready — 503 під час завершення.
+#   - Д5.2-Д5.3, Д6.3: присутність /v1/presence, другий канал /v1/sse, вибір каналу /v1/client-config.
 #   - Користувач — токен входу (bearerAuth).
 openapi: 3.1.0
 info:
@@ -64,10 +65,14 @@ paths:
                   version:
                     type: string
                     description: "ЛР6: версія коду (2 — з типами прийому); у версії 1 поля немає"
+                  build:
+                    type: string
+                    description: "Д6.2: тег образу — за ним канаркове оновлення розрізняє версії"
               example:
                 status: ok
                 instance: app-a
                 version: "2"
+                build: dev
   /ready:
     get:
       tags:
@@ -1210,6 +1215,140 @@ paths:
           description: З'єднання встановлено (WebSocket); перший кадр — ready
         "403":
           $ref: "#/components/responses/Forbidden"
+  /v1/sse:
+    get:
+      tags:
+        - notifications
+      operationId: openNotificationStream
+      summary: "Д5.3: другий канал сповіщень — Server-Sent Events"
+      description: |
+        Ті самі шлюзи, `Origin` і одноразовий квиток, що й у `/v1/ws`. Історію після курсора дочитує сервер, далі
+        йдуть живі події. `id` події — позиція стрічки. Події: `ready`, `notification`, `ping`, `stale-cursor`
+        (курсор старший за межу зберігання), `close` (код і причина, як у WebSocket).
+        Автоматичне перепідключення EventSource повторює погашений квиток і отримує 403: клієнт бере новий сам.
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: after
+          in: query
+          required: false
+          description: Позиція останньої отриманої події; має перевагу над Last-Event-ID
+          schema:
+            type: integer
+            minimum: 0
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Потік подій, відкритий до завершення сесії
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event: notification
+                id: 4
+                data: {"position": 4, "kind": "coverage.approved"}
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/presence:
+    get:
+      tags:
+        - notifications
+      operationId: listPresence
+      summary: "Д5.2: хто зараз у мережі (персонал)"
+      description: |
+        Присутність виводиться з оренд маршрутів шлюзів. Після обриву без закриття користувач лишається «в мережі»
+        до 45 с (межа pong), після загибелі шлюзу — до `ROUTE_LEASE_S`.
+      parameters:
+        - name: doctor_day_id
+          in: query
+          required: false
+          description: Пацієнти з активним записом на цей день, разом із відсутніми
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Користувачі та їхні з'єднання
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [online, items]
+                properties:
+                  online:
+                    type: integer
+                    description: Скільки користувачів у мережі загалом
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Presence"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/presence/registry:
+    get:
+      tags:
+        - notifications
+      operationId: getRegistryPresence
+      summary: "Д5.2: чи є в мережі реєстратура (без імен)"
+      responses:
+        "200":
+          description: Стан реєстратури
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [online]
+                properties:
+                  online:
+                    type: boolean
+              example:
+                online: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/client-config:
+    get:
+      tags:
+        - service
+      operationId: getClientConfig
+      summary: "Д6.3: операційні прапорці для поточного користувача"
+      description: |
+        Значення дає окремий сервіс flagd. Він недоступний — діє останнє відоме значення, далі типове `ws`.
+      responses:
+        "200":
+          description: Налаштування клієнта
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notification_channel]
+                properties:
+                  notification_channel:
+                    type: string
+                    enum: [ws, sse]
+              example:
+                notification_channel: ws
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
 components:
   securitySchemes:
@@ -1532,6 +1671,30 @@ components:
               enum:
                 - patient
                 - staff
+    Presence:
+      type: object
+      required: [user_id, name, role, online, connections, gateways, last_seen_at]
+      properties:
+        user_id:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [patient, staff]
+        online:
+          type: boolean
+        connections:
+          type: integer
+        gateways:
+          type: array
+          items:
+            type: string
+        last_seen_at:
+          type:
+            - string
+            - "null"
+          format: date-time
     Money:
       type: object
       required:

@@ -250,7 +250,10 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       EVENTS_TOPIC: ${EVENTS_TOPIC:-arrivals}
       STREAM_QUERY: ${STREAM_QUERY:-main}
+      STREAM_PROFILE: ${STREAM_PROFILE:-tumbling}  # tumbling | sliding (D5.1) | session (D5.2)
       WINDOW_MINUTES: ${WINDOW_MINUTES:-30}
+      SLIDE_MINUTES: ${SLIDE_MINUTES:-10}
+      SESSION_GAP_MINUTES: ${SESSION_GAP_MINUTES:-15}
       WATERMARK_MINUTES: ${WATERMARK_MINUTES:-10}
       DEDUP: ${DEDUP:-on}
       SINK: ${SINK:-idempotent}

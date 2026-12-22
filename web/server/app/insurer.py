@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from . import config
+from . import telemetry
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,7 @@ async def reserve_coverage(client: httpx.AsyncClient, operation_id: str, payload
         reply = await client.post(
             config.EXTERNAL_URL + config.EXTERNAL_ROUTE,
             json=payload,
-            headers={"Idempotency-Key": operation_id},
+            headers={"Idempotency-Key": operation_id, **telemetry.carrier()},
             timeout=config.EXTERNAL_TIMEOUT_S,
         )
     except httpx.TimeoutException:

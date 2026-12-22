@@ -16,7 +16,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab3"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab5"))
-from lab3common import ROOT, call, compose, psql, restart_api, save, utf8_stdout  # noqa: E402, F401
+from lab3common import ROOT, call, compose, psql, restart_api, save, save_text, utf8_stdout  # noqa: E402, F401
 from lab5common import Checks, wait_until  # noqa: E402, F401
 
 COORDINATORS = ("coordinator-a", "coordinator-b")

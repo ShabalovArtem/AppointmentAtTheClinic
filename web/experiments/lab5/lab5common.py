@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab2"))
 sys.path.insert(0, str(Path(__file__).parent))
 import lab2common as c  # noqa: E402
+from sseclient import SSE  # noqa: E402,F401
 from wsclient import WS, Closed, Rejected  # noqa: E402,F401
 
 WS_NGINX = "http://localhost:8080"
@@ -70,6 +71,24 @@ def connect(token: str, base: str = WS_NGINX, **kw) -> tuple[WS, dict]:
         except (Rejected, Closed, OSError):  # шлюз перезапускається: nginx ще веде на нього (502)
             time.sleep(0.5 + attempt * 0.3)
     raise SystemExit("cannot connect to a gateway")
+
+
+def staff_token() -> str:
+    s, _, d, _ = c.call(c.NGINX, "POST", "/v1/auth/login", {"login": "registrar", "password": "registrar-pass"})
+    if s != 200:
+        raise SystemExit(f"staff login failed: {s} {d}")
+    return d["access_token"]
+
+
+def redis(*args: str) -> str:
+    return c.compose("exec", "-T", "redis", "redis-cli", "--raw", *args).strip()
+
+
+def recreate(services: tuple[str, ...], **env: str) -> None:
+    """Перезапуск процесів шлюзового шляху з режимом досліду; без env - типовий режим."""
+    c.compose("up", "-d", "--no-deps", "--force-recreate", *services, env=env)
+    wait_gateways()
+    c.compose("exec", "-T", "nginx", "nginx", "-s", "reload")  # upstream шлюзів без resolve (Д5.7)
 
 
 def send(user_id: str, n: int, size: int = 16) -> None:

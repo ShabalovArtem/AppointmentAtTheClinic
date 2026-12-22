@@ -883,6 +883,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/panel/batch:
     get:
       operationId: getPanelBatch
@@ -921,6 +923,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           description: Топік завеликий для пакетного розрахунку (PANEL_BATCH_MAX)
           content:
@@ -935,6 +939,93 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/panel/sessions:
+    get:
+      operationId: getPanelSessions
+      summary: Завершені сеанси прийому лікаря (ЛР5, Д5.2)
+      description: |
+        Запит із `STREAM_PROFILE=session`. Сеанс - прибуття до одного лікаря з паузами, меншими за `gap_minutes`;
+        його тримає власний стан Spark. Сеанс з'являється тут один раз, коли watermark минув останнє прибуття +
+        `gap_minutes` (тайм-аут стану за часом події).
+      parameters:
+        - $ref: "#/components/parameters/SessionQuery"
+      responses:
+        "200":
+          description: Параметри запиту й завершені сеанси
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StreamQuery"
+                  - type: object
+                    properties:
+                      watermark:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
+                      last_batch:
+                        type:
+                          - integer
+                          - "null"
+                      starts:
+                        type: integer
+                      sessions:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ArrivalSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/panel/sessions/batch:
+    get:
+      operationId: getPanelSessionsBatch
+      summary: Ті самі сеанси з усього топіка без Spark (ЛР5, Д5.2)
+      parameters:
+        - $ref: "#/components/parameters/SessionQuery"
+      responses:
+        "200":
+          description: Сеанси й статистика читання
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StreamQuery"
+                  - type: object
+                    properties:
+                      stats:
+                        type: object
+                      sessions:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ArrivalSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          description: Топік завеликий для пакетного розрахунку (PANEL_BATCH_MAX)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "504":
+          description: Топік не дочитано до кінця за відведений час (30 с)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 
   /v1/coordinator:
     get:
@@ -976,6 +1067,8 @@ paths:
         Приймається покоління, не менше за зареєстроване (повтор того самого - теж `OK`); менше - `409 STALE`.
         Спроба записується в історію в тій самій транзакції. Рядок ролі блокується `FOR UPDATE`, тож реєстрація
         чекає завершення записів попереднього покоління.
+      parameters:
+        - $ref: "#/components/parameters/LamportTime"
       requestBody:
         required: true
         content:
@@ -1245,6 +1338,8 @@ paths:
         `UNREGISTERED`; той самий `operation_id` із тими самими даними - `REPLAY` без повторного ефекту, з іншими -
         `CONFLICT`. Відмова теж записується в історію. `FENCING=off` вимикає перевірку покоління лише на днях
         `unprotected_test`.
+      parameters:
+        - $ref: "#/components/parameters/LamportTime"
       requestBody:
         required: true
         content:
@@ -1391,6 +1486,16 @@ components:
         at:
           type: string
           format: date-time
+        lamport:
+          type:
+            - integer
+            - "null"
+          description: час Лемпорта ресурсу (Д6.2); null - рядок записано до появи годинника
+        lamport_sent:
+          type:
+            - integer
+            - "null"
+          description: час Лемпорта відправника із заголовка Lamport-Time
     WaitlistEntry:
       type: object
       properties:
@@ -1475,6 +1580,10 @@ components:
           maximum: 2000
           default: 64
           description: spark.sql.shuffle.partitions
+        coalesce:
+          type: boolean
+          default: true
+          description: "Д4.4: false - AQE не об'єднує малі частини, їх рівно partitions"
         split_size:
           type: string
           pattern: "^[1-9][0-9]{0,4}[kmg]$"
@@ -1518,8 +1627,18 @@ components:
           type: string
         topic:
           type: string
+        profile:
+          type: string
+          enum: [tumbling, sliding, session]
+          description: STREAM_PROFILE; від нього залежить, які з трьох наступних полів присутні (Д5.1, Д5.2)
         window_minutes:
           type: integer
+        slide_minutes:
+          type: integer
+          description: лише sliding - крок вікна
+        gap_minutes:
+          type: integer
+          description: лише session - пауза, що завершує сеанс
         watermark_minutes:
           type: integer
           description: допустиме запізнення (затримка watermark)
@@ -1532,6 +1651,29 @@ components:
             - naive
         signal_threshold:
           type: integer
+    ArrivalSession:
+      type: object
+      required: [doctor_id, session_start, session_end, arrivals, late_arrivals]
+      properties:
+        doctor_id:
+          type: string
+        session_start:
+          type: string
+          format: date-time
+          description: перше прибуття сеансу
+        session_end:
+          type: string
+          format: date-time
+          description: останнє прибуття (без паузи після нього)
+        arrivals:
+          type: integer
+        late_arrivals:
+          type: integer
+        batch_id:
+          type: integer
+        finalized_at:
+          type: string
+          format: date-time
     ArrivalWindow:
       type: object
       required:
@@ -1789,6 +1931,24 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9-]{1,64}$"
+    LamportTime:
+      name: Lamport-Time
+      in: header
+      required: false
+      description: |
+        Час Лемпорта відправника (Д6.2). Ресурс ставить собі max(власний, отриманий) + 1 і повертає його тим самим
+        заголовком відповіді, зокрема й у відмові 409. Стрибок понад 10⁹ від часу ресурсу - 400.
+      schema:
+        type: integer
+        minimum: 0
+    SessionQuery:
+      name: query
+      in: query
+      required: true
+      description: Ім'я потокового запиту з профілем session
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_.-]{1,64}$"
     StreamQuery:
       name: query
       in: query

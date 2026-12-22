@@ -1,0 +1,124 @@
+{
+  "passed": 5,
+  "total": 5,
+  "facts": {
+    "slot_id": 14822,
+    "p0": "wl-8d5b5a78e62b42ac",
+    "p1": "wl-1bdb68a57f9f42bc",
+    "generation_a": 878,
+    "generation_b": 880,
+    "history_ok": true
+  },
+  "checks": [
+    {
+      "check": "сценарій О6.3 відтворено: запізнілий запис A відхилено",
+      "ok": true,
+      "evidence": [
+        "A підготував запис S -> P1 до паузи; пауза довша за TTL",
+        "B отримав роль з більшим поколінням і зареєстрував його на ресурсі до запису A",
+        "B запропонував S терміновому пацієнтові P0",
+        "запізнілий запис A з g_A відхилено (STALE) в одній транзакції з історією",
+        "A після STALE віддав роль і більше не пише",
+        "перевірка історії й інваріанта: порушень немає"
+      ]
+    },
+    {
+      "check": "у кожному процесі час строго зростає; на ресурсі - у порядку фіксації",
+      "ok": true,
+      "evidence": {
+        "events_a": 6,
+        "events_b": 5,
+        "history": 15
+      }
+    },
+    {
+      "check": "кожне повідомлення: надсилання < подія ресурсу < отримання відповіді",
+      "ok": true,
+      "evidence": [
+        {
+          "kind": "establish",
+          "result": "OK",
+          "sent": 26,
+          "resource": 40,
+          "reply_logged": 42
+        },
+        {
+          "kind": "assign",
+          "result": "STALE",
+          "sent": 51,
+          "resource": 52,
+          "reply_logged": 54
+        },
+        {
+          "kind": "establish",
+          "result": "OK",
+          "sent": 32,
+          "resource": 41,
+          "reply_logged": 43
+        },
+        {
+          "kind": "assign",
+          "result": "OK",
+          "sent": 46,
+          "resource": 47,
+          "reply_logged": 49
+        }
+      ]
+    },
+    {
+      "check": "ланцюжок передачі ролі між процесами має зростаючий час",
+      "ok": true,
+      "evidence": [
+        [
+          "A role.acquired",
+          25
+        ],
+        [
+          "B role.acquired",
+          31
+        ],
+        [
+          "B generation.registered",
+          43
+        ],
+        [
+          "A assign.result STALE",
+          54
+        ]
+      ]
+    },
+    {
+      "check": "час Лемпорта не є причинністю: події B пізніші за годинником стіни, але мають менший час, ніж у A",
+      "ok": true,
+      "evidence": {
+        "a_prepared": {
+          "time": "2026-12-22T16:11:23.582Z",
+          "lamport": 50
+        },
+        "b_events_during_pause": 4,
+        "b_smaller_lamport": [
+          {
+            "time": "2026-12-22T16:11:27.235Z",
+            "lamport": 31,
+            "event": "role.acquired"
+          },
+          {
+            "time": "2026-12-22T16:11:27.240Z",
+            "lamport": 43,
+            "event": "generation.registered"
+          },
+          {
+            "time": "2026-12-22T16:11:27.244Z",
+            "lamport": 45,
+            "event": "assign.prepared"
+          },
+          {
+            "time": "2026-12-22T16:11:29.252Z",
+            "lamport": 49,
+            "event": "assign.result"
+          }
+        ]
+      }
+    }
+  ]
+}

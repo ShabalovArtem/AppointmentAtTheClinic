@@ -1,0 +1,136 @@
+{
+  "passed": 6,
+  "total": 6,
+  "checks": [
+    {
+      "check": "broadcast: кожен шлюз обробив усі події; routed: лише події своїх користувачів, доставлено те саме",
+      "ok": true,
+      "evidence": {
+        "broadcast": {
+          "mode": "broadcast",
+          "live": {
+            "a": 10,
+            "b": 10
+          },
+          "events_handled": {
+            "gateway-a": 30,
+            "gateway-b": 30
+          },
+          "complete": true
+        },
+        "routed": {
+          "mode": "routed",
+          "live": {
+            "a": 10,
+            "b": 10
+          },
+          "events_handled": {
+            "gateway-a": 10,
+            "gateway-b": 10
+          },
+          "complete": true
+        }
+      }
+    },
+    {
+      "check": "вихід під час розриву з Redis: подію втрачено, але відкликане з'єднання закрито (1008), сусіднє живе",
+      "ok": true,
+      "evidence": {
+        "logout": 204,
+        "close_code": 1008,
+        "revoked_event_seen": 0,
+        "resynced": [
+          {
+            "time": "2026-12-22T16:42:14.149+00:00",
+            "instance": "gateway-a",
+            "event": "gateway.resynced",
+            "connections": 2,
+            "ended": 1
+          }
+        ],
+        "neighbour": [
+          1
+        ]
+      }
+    },
+    {
+      "check": "загибель шлюзу: router виявив мертвий маршрут і прибрав його; клієнт дочитав пропущене на іншому шлюзі",
+      "ok": true,
+      "evidence": {
+        "route_after_kill": [
+          "gateway-b|7e8fdc59ae17"
+        ],
+        "dead_route": [
+          {
+            "time": "2026-12-22T16:42:20.324+00:00",
+            "instance": "router",
+            "event": "router.dead_route",
+            "user_id": "p-6579404a2d4c",
+            "routes": [
+              "gateway-b|7e8fdc59ae17"
+            ]
+          }
+        ],
+        "after_send": [],
+        "applied": [
+          1
+        ]
+      }
+    },
+    {
+      "check": "маршрут загиблого шлюзу зникає сам із кінцем оренди (15 с)",
+      "ok": true,
+      "evidence": {
+        "expired_after_s": 15.0
+      }
+    },
+    {
+      "check": "запізніле видалення, owned: стерто лише старий маршрут, усі сповіщення дійшли наживо",
+      "ok": true,
+      "evidence": {
+        "remove": "owned",
+        "routes_before": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "routes_after": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "delivered_live": 5,
+        "of": 5,
+        "connections_open": 5
+      }
+    },
+    {
+      "check": "запізніле видалення, blind: стерто й новий маршрут, сповіщення губляться за відкритого з'єднання",
+      "ok": true,
+      "evidence": {
+        "remove": "blind",
+        "routes_before": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "routes_after": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "delivered_live": 0,
+        "of": 5,
+        "connections_open": 5
+      }
+    }
+  ]
+}

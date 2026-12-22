@@ -11,6 +11,7 @@
 """
 
 import asyncio
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import psycopg
@@ -31,6 +32,30 @@ def item(row: dict[str, Any]) -> dict[str, Any]:
             "created_at": row["created_at"].isoformat()}
 
 
+@dataclass(frozen=True)
+class Page:
+    items: list[dict[str, Any]]
+    head: int
+    trimmed: int
+
+
+async def read(user_id: str, after: int, limit: int) -> Page:
+    """Сторінка стрічки після курсора; межі й рядки - з одного знімка (маршрут стрічки й канал SSE)."""
+    async with db.connection() as conn, conn.transaction():
+        await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        user = await (
+            await conn.execute("SELECT notification_seq, notification_trimmed FROM app_user WHERE id = %s", (user_id,))
+        ).fetchone()
+        rows = await (
+            await conn.execute(
+                """SELECT position, id, kind, payload, created_at FROM notification
+                   WHERE user_id = %s AND position > %s ORDER BY position LIMIT %s""",
+                (user_id, after, limit),
+            )
+        ).fetchall()
+    return Page([item(r) for r in rows], user["notification_seq"], user["notification_trimmed"])
+
+
 @router.get("/notifications/head")
 async def head(user: User, response: Response) -> dict[str, int]:
     async with db.connection() as conn:
@@ -49,30 +74,14 @@ async def notifications(
     after: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=config.FEED_LIMIT_MAX)] = 50,
 ) -> dict[str, Any]:
-    """Сповіщення з позицією > after за зростанням. Межа видалення й рядки — з одного знімка."""
-    async with db.connection() as conn, conn.transaction():
-        await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        user_row = await (
-            await conn.execute("SELECT notification_seq, notification_trimmed FROM app_user WHERE id = %s",
-                               (user["id"],))
-        ).fetchone()
-        trimmed = user_row["notification_trimmed"]
-        if after < trimmed:
-            # Д5.8: позиції (after, trimmed] видалено — мовчки віддати решту означало б прогалину
-            raise Problem(410, "stale-cursor", "Notification history after this cursor was removed",
-                          f"after={after}; positions up to {trimmed} are gone", trimmed=trimmed,
-                          head=user_row["notification_seq"])
-        rows = await (
-            await conn.execute(
-                """SELECT position, id, kind, payload, created_at FROM notification
-                   WHERE user_id = %s AND position > %s ORDER BY position LIMIT %s""",
-                (user["id"], after, limit),
-            )
-        ).fetchall()
+    """Сповіщення з позицією > after за зростанням."""
+    page = await read(user["id"], after, limit)
+    if after < page.trimmed:
+        # Д5.8: позиції (after, trimmed] видалено — мовчки віддати решту означало б прогалину
+        raise Problem(410, "stale-cursor", "Notification history after this cursor was removed",
+                      f"after={after}; positions up to {page.trimmed} are gone", trimmed=page.trimmed, head=page.head)
     response.headers["Cache-Control"] = "no-store"
-    items = [item(r) for r in rows]
-    return {"items": items, "head": user_row["notification_seq"],
-            "next_after": items[-1]["position"] if items else after}
+    return {"items": page.items, "head": page.head, "next_after": page.items[-1]["position"] if page.items else after}
 
 
 _TRIM = """

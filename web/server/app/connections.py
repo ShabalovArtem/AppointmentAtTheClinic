@@ -24,6 +24,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from . import config
 from .jsonlog import log
+from .routes import Route
 
 POLICY = 1008
 SERVICE_RESTART = 1012  # О6.3: шлюз завершує роботу - не помилка, клієнт перепідключається до іншого
@@ -31,26 +32,32 @@ TRY_AGAIN_LATER = 1013
 NO_PONG = 4000
 
 
-class Connection:
-    def __init__(self, socket: WebSocket, user_id: str, session: str, session_left_s: float) -> None:
+class Channel:
+    """Спільне для WebSocket і SSE: черга кадрів з межею, причина закриття. Транспорт - у нащадках."""
+
+    kind = ""
+
+    def __init__(self, user_id: str, session: str, session_left_s: float) -> None:
         self.id = uuid.uuid4().hex[:12]
-        self.socket = socket
         self.user_id = user_id
         self.session = session
         self.session_left_s = session_left_s
-        self.queue: asyncio.Queue[str] = asyncio.Queue(maxsize=config.SEND_BUFFER)
+        self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=config.SEND_BUFFER)
         self.peak = 0  # найбільша довжина черги — доказ дотримання межі (Д5.6)
         self.sent = 0
-        self.last_pong = time.monotonic()
         self.reason: tuple[int | None, str] | None = None  # (код закриття або None — клієнт уже пішов, причина)
         self._stopped = asyncio.Event()
+
+    @property
+    def route(self) -> Route:
+        return Route(self.user_id, config.INSTANCE, self.id)
 
     def offer(self, frame: dict[str, Any]) -> None:
         """Ставить кадр у чергу; не чекає (читач брокера не блокується на одному клієнті)."""
         if self.reason:
             return
         try:
-            self.queue.put_nowait(json.dumps(frame, ensure_ascii=False))
+            self.queue.put_nowait(frame)
         except asyncio.QueueFull:
             log("ws.overflow", connection=self.id, user_id=self.user_id, queued=self.queue.qsize(),
                 limit=config.SEND_BUFFER, sent=self.sent)
@@ -62,6 +69,37 @@ class Connection:
         if self.reason is None:
             self.reason = (code, reason)
             self._stopped.set()
+
+
+class SseChannel(Channel):
+    """Д5.3: односторонній канал. Кадри забирає генератор відповіді (sse.py)."""
+
+    kind = "sse"
+
+    async def next(self, timeout_s: float) -> dict[str, Any] | None:
+        """Наступний кадр; None — канал зупинено (причина в reason); TimeoutError — кадрів за timeout_s не було."""
+        frame = asyncio.ensure_future(self.queue.get())
+        stopped = asyncio.ensure_future(self._stopped.wait())
+        try:
+            done, _ = await asyncio.wait({frame, stopped}, timeout=timeout_s, return_when=asyncio.FIRST_COMPLETED)
+            if self.reason is not None:
+                return None
+            if not done:
+                raise TimeoutError
+            self.sent += 1
+            return frame.result()
+        finally:
+            frame.cancel()
+            stopped.cancel()
+
+
+class Connection(Channel):
+    kind = "ws"
+
+    def __init__(self, socket: WebSocket, user_id: str, session: str, session_left_s: float) -> None:
+        super().__init__(user_id, session, session_left_s)
+        self.socket = socket
+        self.last_pong = time.monotonic()
 
     async def run(self) -> tuple[int | None, str]:
         tasks = [asyncio.create_task(t) for t in (self._send(), self._receive(), self._heartbeat(), self._expire())]
@@ -80,7 +118,8 @@ class Connection:
         try:
             while True:
                 frame = await self.queue.get()
-                await self.socket.send_text(frame)  # чекає, поки транспорт прийме дані (зворотний тиск)
+                # чекає, поки транспорт прийме дані (зворотний тиск)
+                await self.socket.send_text(json.dumps(frame, ensure_ascii=False))
                 self.sent += 1
         except asyncio.CancelledError:
             raise
@@ -120,12 +159,12 @@ class Registry:
     """Локальна таблиця «користувач → з'єднання цього шлюзу»."""
 
     def __init__(self) -> None:
-        self._by_user: dict[str, set[Connection]] = defaultdict(set)
+        self._by_user: dict[str, set[Channel]] = defaultdict(set)
 
-    def add(self, conn: Connection) -> None:
+    def add(self, conn: Channel) -> None:
         self._by_user[conn.user_id].add(conn)
 
-    def remove(self, conn: Connection) -> None:
+    def remove(self, conn: Channel) -> None:
         conns = self._by_user.get(conn.user_id)
         if conns is not None:
             conns.discard(conn)
@@ -144,8 +183,8 @@ class Registry:
             conn.stop(POLICY, "session-ended")
         return len(conns)
 
-    def all(self) -> list[Connection]:
+    def all(self) -> list[Channel]:
         return [c for conns in self._by_user.values() for c in conns]
 
-    def count(self) -> int:
-        return sum(len(c) for c in self._by_user.values())
+    def count(self, kind: str | None = None) -> int:
+        return sum(1 for conns in self._by_user.values() for c in conns if kind in (None, c.kind))

@@ -1,0 +1,147 @@
+{
+  "passed": 9,
+  "total": 9,
+  "checks": [
+    {
+      "check": "вхід: чужий Origin, повторний і відсутній квиток - 403; чинний - потік подій",
+      "ok": true,
+      "evidence": {
+        "foreign_origin": 403,
+        "used_ticket": 403,
+        "no_ticket": 403,
+        "ready": {
+          "instance": "gateway-a",
+          "connection": "6916a4e17b82",
+          "heartbeat_s": 20.0,
+          "cursor": 0
+        }
+      }
+    },
+    {
+      "check": "вихід закриває потік подією close 1008",
+      "ok": true,
+      "evidence": {
+        "last": {
+          "event": "close",
+          "data": {
+            "code": 1008,
+            "reason": "session-ended"
+          }
+        }
+      }
+    },
+    {
+      "check": "історія після курсора й живі сповіщення одним потоком, без повторів",
+      "ok": true,
+      "evidence": {
+        "events": [
+          "ready",
+          "notification",
+          "notification",
+          "notification",
+          "notification",
+          "notification"
+        ],
+        "positions": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "check": "застарілий курсор: stale-cursor, далі позиції після межі видалення",
+      "ok": true,
+      "evidence": {
+        "events": [
+          "ready",
+          "stale-cursor",
+          "notification",
+          "notification"
+        ],
+        "positions": [
+          4,
+          5
+        ],
+        "stale": {
+          "trimmed": 3,
+          "head": 5
+        }
+      }
+    },
+    {
+      "check": "сповіщення під час читання історії: 1..360 без пропусків і повторів",
+      "ok": true,
+      "evidence": {
+        "count": 360,
+        "last": 360
+      }
+    },
+    {
+      "check": "після обриву Last-Event-ID повертає рівно пропущене",
+      "ok": true,
+      "evidence": {
+        "positions": [
+          6,
+          7,
+          8,
+          9
+        ]
+      }
+    },
+    {
+      "check": "WebSocket і SSE одного користувача отримали ті самі позиції",
+      "ok": true,
+      "evidence": {
+        "sse": [
+          1,
+          2
+        ],
+        "ws": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "check": "клієнт, що не читає: запис обірвано за SSE_SEND_TIMEOUT_S, черга в межах SEND_BUFFER, сусід отримав своє",
+      "ok": true,
+      "evidence": {
+        "closed": [
+          {
+            "time": "2026-12-22T16:44:46.409+00:00",
+            "instance": "gateway-a",
+            "event": "sse.closed",
+            "connection": "1c4aeccbcca4",
+            "user_id": "p-10a325753de3",
+            "sent": 17,
+            "peak_queue": 64,
+            "reason": "slow-consumer",
+            "connections": 1,
+            "seconds": 11.0
+          }
+        ],
+        "stuck": [
+          {
+            "time": "2026-12-22T16:44:46.410+00:00",
+            "instance": "gateway-a",
+            "event": "sse.stuck",
+            "timeout_s": 10.0
+          }
+        ],
+        "neighbour": [
+          1
+        ]
+      }
+    },
+    {
+      "check": "усі частини досліду виконано",
+      "ok": true,
+      "evidence": {
+        "checks": 8
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 # AsyncAPI 3.0 (Д4.2) частини Web проєкту C02 «Запис до клініки»: канали Kafka domain-events, domain-events.dlq,
-# notifications, конверт подій CloudEvents 1.0 (Д4.1) і кадри каналу WebSocket /v1/ws (ЛР5).
+# notifications, конверт подій CloudEvents 1.0 (Д4.1), канал Redis ws:gateway:<шлюз> (Д5.1) і кадри WebSocket /v1/ws (ЛР5).
+# Другий канал клієнта, SSE (Д5.3), - звичайна відповідь HTTP: його описано в openapi.yaml, /v1/sse.
 # Перевірка: npx @asyncapi/cli validate web/asyncapi.yaml
 asyncapi: 3.0.0
 info:
@@ -22,6 +23,10 @@ servers:
     host: localhost:9094
     protocol: kafka
     description: Kafka з web/compose.yaml (усередині мережі Compose — broker:9092)
+  redis:
+    host: redis:6379
+    protocol: redis
+    description: Redis Web; доступний лише в мережі Compose
   gateway:
     host: localhost:8080
     pathname: /v1/ws
@@ -67,6 +72,21 @@ channels:
     description: |
       Сповіщення користувачам і сигнали виходу (3 розділи). Ключ — id користувача: події одного користувача
       йдуть по порядку позицій. Рядок стрічки (таблиця notification) і подія фіксуються однією транзакцією.
+    messages:
+      notification:
+        $ref: "#/components/messages/Notification"
+      sessionRevoked:
+        $ref: "#/components/messages/SessionRevoked"
+  gatewayInbox:
+    address: ws:gateway:{instance}
+    servers:
+      - $ref: "#/servers/redis"
+    parameters:
+      instance:
+        description: INSTANCE шлюзу (gateway-a, gateway-b)
+    description: |
+      Канал Pub/Sub одного шлюзу, лише за DELIVERY_MODE=routed (Д5.1): сервіс router надсилає подію тим шлюзам, де
+      адресат має живе з'єднання за реєстром з орендою. Нічого не зберігає: пропущене клієнт дочитує зі стрічки.
     messages:
       notification:
         $ref: "#/components/messages/Notification"
@@ -119,9 +139,16 @@ operations:
     channel:
       $ref: "#/channels/notifications"
     summary: |
-      Шлюзи gateway-a і gateway-b читають УСІ повідомлення власними групами (GROUP_ID = gateway-a / gateway-b)
+      DELIVERY_MODE=broadcast (типово): шлюзи gateway-a і gateway-b читають УСІ повідомлення власними групами (GROUP_ID = gateway-a / gateway-b)
       з кінця топіка (історія — у базі) і пишуть сповіщення своїм з'єднанням адресата; session.revoked
       закриває з'єднання цієї сесії кодом 1008.
+  routeNotifications:
+    action: send
+    channel:
+      $ref: "#/channels/gatewayInbox"
+    summary: |
+      DELIVERY_MODE=routed: router (група router) читає notifications і публікує подію лише шлюзам адресата;
+      нуль підписників - маршрут мертвий: його прибирають, реєстр перечитують і повторюють один раз
   sendFrames:
     action: send
     channel:
@@ -485,6 +512,9 @@ components:
           type: integer
           minimum: 1
           description: "ЛР6: версія схеми data (розширення CloudEvents); немає — 1"
+        traceparent:
+          type: string
+          description: "Д4.3: W3C Trace Context запиту, що створив подію (розширення CloudEvents Distributed Tracing)"
         data:
           type: object
     CoverageResult:
@@ -516,3 +546,6 @@ components:
           type: string
         ce_type:
           type: string
+        traceparent:
+          type: string
+          description: "Д4.3: контекст відрізка публікатора; обробник продовжує від нього ту саму трасу"

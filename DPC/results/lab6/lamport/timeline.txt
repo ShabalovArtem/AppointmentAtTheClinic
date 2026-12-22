@@ -1,0 +1,15 @@
+    1  coordinator-a  2026-12-22T16:11:20.524Z  coordinator.started
+    1  coordinator-b  2026-12-22T16:11:21.610Z  coordinator.started
+   25  coordinator-a  2026-12-22T16:11:20.548Z  role.acquired
+   31  coordinator-b  2026-12-22T16:11:27.235Z  role.acquired
+   40  resource       2026-12-22T16:11:20.551Z  establish coordinator-a g=878 OK
+   41  resource       2026-12-22T16:11:27.238Z  establish coordinator-b g=880 OK
+   42  coordinator-a  2026-12-22T16:11:20.552Z  generation.registered
+   43  coordinator-b  2026-12-22T16:11:27.240Z  generation.registered
+   45  coordinator-b  2026-12-22T16:11:27.244Z  assign.prepared
+   47  resource       2026-12-22T16:11:29.250Z  assign coordinator-b g=880 OK
+   49  coordinator-b  2026-12-22T16:11:29.252Z  assign.result
+   50  coordinator-a  2026-12-22T16:11:23.582Z  assign.prepared
+   52  coordinator-a  2026-12-22T16:11:29.721Z  role.lost
+   52  resource       2026-12-22T16:11:29.723Z  assign coordinator-a g=878 STALE
+   54  coordinator-a  2026-12-22T16:11:29.725Z  assign.result

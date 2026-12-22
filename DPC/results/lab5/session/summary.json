@@ -1,0 +1,77 @@
+{
+  "passed": 4,
+  "total": 4,
+  "query": "session-1222-180536",
+  "gap_minutes": 15,
+  "watermark_minutes": 10,
+  "sessions": 43,
+  "signals": 23,
+  "checks": [
+    {
+      "check": "подія-місток 12:14 злила два відкриті сеанси в один 12:00-12:20, хоча процес між ними вбито",
+      "ok": true,
+      "evidence": {
+        "finalized_before_kill": [],
+        "session": [
+          {
+            "doctor_id": "doc-x",
+            "session_start": "2026-12-07T12:00:00.000Z",
+            "session_end": "2026-12-07T12:20:00.000Z",
+            "arrivals": 3,
+            "late_arrivals": 3,
+            "batch_id": 9,
+            "finalized_at": "2026-12-22T16:06:27.403Z"
+          }
+        ],
+        "starts": 2
+      }
+    },
+    {
+      "check": "сеанси = розрахунку без Spark (лікар, початок): кінець, прибуття, запізнення",
+      "ok": true,
+      "evidence": {
+        "sessions": 43,
+        "batch": {
+          "messages": 1242,
+          "duplicates_removed": 0,
+          "ticks": 1,
+          "counted": 1241,
+          "windows_open": 0,
+          "max_event_time": "2026-12-07T17:00:00.000Z",
+          "final_watermark": "2026-12-07T16:50:00.000Z",
+          "skipped_invalid": 0
+        },
+        "compare": {
+          "equal": true,
+          "cells_a": 43,
+          "cells_b": 43,
+          "only_a": [],
+          "only_b": [],
+          "different": 0,
+          "examples": []
+        }
+      }
+    },
+    {
+      "check": "кожну подію враховано рівно один раз",
+      "ok": true,
+      "evidence": {
+        "arrivals": 1241,
+        "events": 1241,
+        "dropped_by_watermark": 0
+      }
+    },
+    {
+      "check": "тайм-аут прибрав стан: наприкінці - щонайбільше ключ tick",
+      "ok": true,
+      "evidence": {
+        "keys_max": 9,
+        "keys_last": 1,
+        "operators": [
+          "dedupeWithinWatermark",
+          "applyInPandasWithState"
+        ]
+      }
+    }
+  ]
+}

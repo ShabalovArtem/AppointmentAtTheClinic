@@ -12,6 +12,7 @@ TICKET_TTL_S і один раз. У базі — лише sha256 квитка й
 
 import hashlib
 import secrets
+from collections.abc import Collection
 from typing import Any
 
 from fastapi import APIRouter, Response
@@ -64,14 +65,14 @@ async def redeem(conn: AsyncConnection, ticket: str) -> dict[str, Any] | None:
     ).fetchone()
 
 
-async def session_alive(conn: AsyncConnection, session: str) -> bool:
-    row = await (
+async def alive_sessions(conn: AsyncConnection, sessions: Collection[str]) -> set[str]:
+    rows = await (
         await conn.execute(
-            "SELECT 1 FROM user_session WHERE token_hash = %s AND expires_at > now() AND revoked_at IS NULL",
-            (session,),
+            "SELECT token_hash FROM user_session WHERE token_hash = ANY(%s) AND expires_at > now() AND revoked_at IS NULL",
+            (list(sessions),),
         )
-    ).fetchone()
-    return row is not None
+    ).fetchall()
+    return {r["token_hash"] for r in rows}
 
 
 async def revoke(conn: AsyncConnection, user_id: str, token: str) -> None:

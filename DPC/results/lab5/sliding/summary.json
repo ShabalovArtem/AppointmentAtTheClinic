@@ -1,0 +1,205 @@
+{
+  "passed": 4,
+  "total": 4,
+  "window_minutes": 30,
+  "slide_minutes": 10,
+  "summary": {
+    "tumbling": {
+      "query": "tumbling-1222-175409",
+      "windows": 162,
+      "arrivals_sum": 1242,
+      "signals": 55,
+      "state_rows_max": 1406,
+      "edge": [
+        [
+          "10:30",
+          2,
+          false
+        ],
+        [
+          "11:00",
+          2,
+          false
+        ]
+      ],
+      "compare": {
+        "equal": true,
+        "cells_a": 162,
+        "cells_b": 162,
+        "only_a": [],
+        "only_b": [],
+        "different": 0,
+        "examples": []
+      }
+    },
+    "sliding": {
+      "query": "sliding-1222-175442",
+      "windows": 495,
+      "arrivals_sum": 3726,
+      "signals": 156,
+      "state_rows_max": 1741,
+      "edge": [
+        [
+          "10:30",
+          2,
+          false
+        ],
+        [
+          "10:40",
+          4,
+          true
+        ],
+        [
+          "10:50",
+          4,
+          true
+        ],
+        [
+          "11:00",
+          2,
+          false
+        ]
+      ],
+      "compare": {
+        "equal": true,
+        "cells_a": 495,
+        "cells_b": 495,
+        "only_a": [],
+        "only_b": [],
+        "different": 0,
+        "examples": []
+      }
+    }
+  },
+  "checks": [
+    {
+      "check": "обидва профілі дорівнюють пакетному розрахунку за ключем (лікар, вікно)",
+      "ok": true,
+      "evidence": {
+        "tumbling": {
+          "query": "tumbling-1222-175409",
+          "windows": 162,
+          "arrivals_sum": 1242,
+          "signals": 55,
+          "state_rows_max": 1406,
+          "edge": [
+            [
+              "10:30",
+              2,
+              false
+            ],
+            [
+              "11:00",
+              2,
+              false
+            ]
+          ],
+          "compare": {
+            "equal": true,
+            "cells_a": 162,
+            "cells_b": 162,
+            "only_a": [],
+            "only_b": [],
+            "different": 0,
+            "examples": []
+          }
+        },
+        "sliding": {
+          "query": "sliding-1222-175442",
+          "windows": 495,
+          "arrivals_sum": 3726,
+          "signals": 156,
+          "state_rows_max": 1741,
+          "edge": [
+            [
+              "10:30",
+              2,
+              false
+            ],
+            [
+              "10:40",
+              4,
+              true
+            ],
+            [
+              "10:50",
+              4,
+              true
+            ],
+            [
+              "11:00",
+              2,
+              false
+            ]
+          ],
+          "compare": {
+            "equal": true,
+            "cells_a": 495,
+            "cells_b": 495,
+            "only_a": [],
+            "only_b": [],
+            "different": 0,
+            "examples": []
+          }
+        }
+      }
+    },
+    {
+      "check": "кожна подія - в одному фіксованому і в трьох ковзних вікнах",
+      "ok": true,
+      "evidence": {
+        "events": 1242,
+        "tumbling": 1242,
+        "sliding": 3726
+      }
+    },
+    {
+      "check": "сплеск на межі: фіксовані вікна мовчать, ковзні дають сигнал",
+      "ok": true,
+      "evidence": {
+        "tumbling": [
+          [
+            "10:30",
+            2,
+            false
+          ],
+          [
+            "11:00",
+            2,
+            false
+          ]
+        ],
+        "sliding": [
+          [
+            "10:30",
+            2,
+            false
+          ],
+          [
+            "10:40",
+            4,
+            true
+          ],
+          [
+            "10:50",
+            4,
+            true
+          ],
+          [
+            "11:00",
+            2,
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "check": "сеанси вікнового запиту - 409 other-profile",
+      "ok": true,
+      "evidence": {
+        "status": 409,
+        "type": "https://example.edu/problems/other-profile"
+      }
+    }
+  ]
+}

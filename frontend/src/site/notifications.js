@@ -1,5 +1,7 @@
-// О5.4: сповіщення наживо через WebSocket, історія, повторне підключення й дочитування пропущеного (О5.3).
+// О5.4: сповіщення наживо через WebSocket або SSE (Д5.3), історія, повторне підключення й дочитування пропущеного (О5.3).
 //
+// Канал обирає прапорець notification-channel (Д6.3, GET /v1/client-config); без відповіді - WebSocket.
+// SSE дочитує історію на сервері від ?after=, тож межу й сторінки історії клієнт читає лише для WebSocket.
 // Підключення: квиток (POST /v1/ws-tickets, звичайний запит з токеном) → new WebSocket(…?ticket=).
 // Після кадру ready підписку вже встановлено: живі сповіщення накопичуються в буфері, поки клієнт читає межу
 // (head) і історію до неї; потім накопичені застосовуються без повторів. Позиції суцільні, тож:
@@ -12,6 +14,7 @@ import {WEB_API} from "../core/config.js";
 import {$, esc} from "../core/dom.js";
 import {Problem} from "../core/http.js";
 import {call} from "./api.js";
+import {openSse, openWebSocket} from "./channels.js";
 import {momentText} from "./format.js";
 
 const HISTORY = 20;          // скільки останніх сповіщень показати після входу
@@ -20,7 +23,7 @@ const RECONNECT = {baseMs: 500, capMs: 15_000};
 const SILENCE = 2.25;        // мовчання довше за SILENCE × heartbeat_s — з'єднання розірване (Д5.5)
 
 const state = {
-    user: null, socket: null, cursor: null, items: [], buffer: [], syncing: false, instance: "",
+    user: null, socket: null, channel: "ws", cursor: null, items: [], buffer: [], syncing: false, instance: "",
     attempt: 0, timer: null, lastFrame: 0, heartbeatS: 20, applied: 0, duplicates: 0, gaps: 0, reconnects: 0,
 };
 const listeners = [];
@@ -43,6 +46,7 @@ function render(status) {
     if (status !== undefined) $("notif-status").innerHTML = status;
     panel.dataset.cursor = state.cursor ?? "";
     panel.dataset.instance = state.instance;
+    panel.dataset.channel = state.channel;
     $("notif-stats").textContent = `позиція ${state.cursor ?? "—"} · застосовано ${state.applied} · повторів відкинуто ${state.duplicates}`
         + ` · прогалин дочитано ${state.gaps} · перепідключень ${state.reconnects}`;
     $("notif-list").innerHTML = state.items.length ? state.items.map((n) => `<li data-position="${esc(n.position)}">
@@ -83,15 +87,22 @@ async function staleCursor(body) {
     render(`<span class="badge rejected">410</span> частину історії видалено за строком — стан записів оновлено`);
 }
 
+const live = () => render(`<span class="badge ok">наживо</span> ${esc(state.instance)} · ${state.channel === "sse" ? "SSE" : "WebSocket"}`);
+
+/** Перша позиція показу: лише останні HISTORY сповіщень. */
+async function initCursor() {
+    const {data: head} = await call("GET", "/v1/me/notifications/head");
+    if (state.cursor === null) state.cursor = Math.max(head.trimmed, head.position - HISTORY);
+    return head.position;
+}
+
 /** Після ready: межа, історія до неї, далі накопичені живі сповіщення. */
 async function sync() {
     const socket = state.socket;
     try {
-        const {data: head} = await call("GET", "/v1/me/notifications/head");
-        if (state.cursor === null) state.cursor = Math.max(head.trimmed, head.position - HISTORY);
-        await readHistory(head.position);
+        await readHistory(await initCursor());
         drain();
-        if (state.socket === socket) render(`<span class="badge ok">наживо</span> ${esc(state.instance)}`);
+        if (state.socket === socket) live();
     } catch {
         socket?.close(4001, "sync-failed"); // історію не прочитано — нове підключення почне з того самого курсора
     }
@@ -119,26 +130,25 @@ function drain() {
     render();
 }
 
-function onFrame(event) {
+function onFrame(frame) {
     state.lastFrame = Date.now();
-    let frame;
-    try { frame = JSON.parse(event.data); } catch { return; }
-    if (frame.type === "ping") return state.socket?.send(JSON.stringify({type: "pong"}));
     if (frame.type === "ready") {
         state.instance = frame.instance;
         state.heartbeatS = frame.heartbeat_s || 20;
         state.attempt = 0;
+        if (state.channel === "sse") return live();
         state.syncing = true;
         render(`синхронізація історії · ${esc(frame.instance)}`);
         return sync();
     }
+    if (frame.type === "stale-cursor") return staleCursor(frame);
     if (frame.type === "notification") {
         state.buffer.push(frame);
         if (!state.syncing) drain();
     }
 }
 
-const CLOSE_UA = {1008: "сесію завершено", 1012: "шлюз перезапускається", 1013: "сервер перевантажено або клієнт не встигав читати", 4000: "немає відповіді на ping"};
+const CLOSE_UA = {1008: "сесію завершено", 1012: "шлюз перезапускається", 1013: "сервер перевантажено або клієнт не встигав читати", 1006: "з'єднання розірвано", 4000: "немає відповіді на ping"};
 
 function onClose(socket, event) {
     if (state.socket !== socket) return;
@@ -159,25 +169,42 @@ async function connect() {
     if (!state.user || state.socket) return;
     let ticket;
     try {
+        state.channel = await chooseChannel();
+        if (state.channel === "sse" && state.cursor === null) await initCursor();
         ({data: {ticket}} = await call("POST", "/v1/ws-tickets", {body: {}}));
     } catch (error) {
         if (error instanceof Problem && error.status === 401) return render("вхід потрібен для сповіщень");
         return onClose(null, {code: 0});
     }
     if (!state.user || state.socket) return;
-    const socket = new WebSocket(`${WEB_API.replace(/^http/, "ws")}/v1/ws?ticket=${encodeURIComponent(ticket)}`);
-    state.socket = socket;
     state.lastFrame = Date.now();
     state.buffer = [];
-    if (state.cursor !== null) state.reconnects += 1;
-    socket.onmessage = onFrame;
-    socket.onclose = (event) => onClose(socket, event);
+    if (state.instance) state.reconnects += 1;
+    const query = `ticket=${encodeURIComponent(ticket)}`;
+    const handlers = {
+        onFrame: (frame) => state.socket === socket && onFrame(frame),
+        onClose: (event) => onClose(socket, event),
+    };
+    const socket = state.channel === "sse"
+        ? openSse(`${WEB_API}/v1/sse?${query}&after=${state.cursor}`, handlers)
+        : openWebSocket(`${WEB_API}/v1/ws?${query}`, handlers);
+    state.socket = socket;
+}
+
+/** Прапорець - необов'язкова залежність: сервер без маршруту чи без flagd лишає WebSocket. */
+async function chooseChannel() {
+    try {
+        return (await call("GET", "/v1/client-config")).data.notification_channel === "sse" ? "sse" : "ws";
+    } catch (error) {
+        if (error instanceof Problem && error.status === 401) throw error;
+        return "ws";
+    }
 }
 
 // Д5.5: браузер не бачить ping-кадрів протоколу, тому мовчання сервера рахує сам клієнт
 setInterval(() => {
     const s = state.socket;
-    if (s && s.readyState === WebSocket.OPEN && Date.now() - state.lastFrame > SILENCE * state.heartbeatS * 1000) {
+    if (s?.isOpen() && Date.now() - state.lastFrame > SILENCE * state.heartbeatS * 1000) {
         s.close(4000, "no-ping");
     }
 }, 5_000);
@@ -190,7 +217,7 @@ export function setNotificationsUser(user) {
     const old = state.socket;
     if (!user) {
         state.user = null;
-        if (old) setTimeout(() => old.readyState === WebSocket.OPEN && old.close(1000, "logout"), 5_000);
+        if (old) setTimeout(() => old.isOpen() && old.close(1000, "logout"), 5_000);
         return;
     }
     old?.close(1000, "user-changed");

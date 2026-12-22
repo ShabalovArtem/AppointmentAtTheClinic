@@ -9,11 +9,16 @@
       → append: лише вікна, кінець яких ≤ watermark       О5.2
       → foreachBatch: облік batch_id + upsert вікон в одній транзакції   О5.4
 
+Профілі (STREAM_PROFILE) - ті самі події й приймач, інша групова операція:
+  tumbling  фіксоване вікно WINDOW_MINUTES (картка)
+  sliding   вікно WINDOW_MINUTES з кроком SLIDE_MINUTES (Д5.1): подія входить у кілька вікон
+  session   сеанс прийому, пауза < SESSION_GAP_MINUTES; власний стан із тайм-аутом (Д5.2, sessions.py)
+
 Службова подія tick (doctor_id = "tick") нічого не означає предметно: вона лише просуває watermark, щоб
 закрити останні вікна скінченного набору. Її вікно приймач не записує (і воно ніколи не закривається).
 
 Параметри (змінні середовища): STREAM_QUERY (main) - ім'я запиту й каталог checkpoint; EVENTS_TOPIC;
-WINDOW_MINUTES (30); WATERMARK_MINUTES (10); DEDUP (on); SINK (idempotent | naive - лише для досліду О5.4);
+STREAM_PROFILE (tumbling); WINDOW_MINUTES (30); SLIDE_MINUTES (10); SESSION_GAP_MINUTES (15); WATERMARK_MINUTES (10); DEDUP (on); SINK (idempotent | naive - лише для досліду О5.4);
 MAX_OFFSETS_PER_TRIGGER (0 - без межі); STATE_PARTITIONS (4). Той самий STREAM_QUERY з іншими параметрами не запускається:
 стан у checkpoint належить старому запиту.
 
@@ -25,14 +30,19 @@ import os
 from pathlib import Path
 
 import psycopg
+import sessions
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQueryListener
+from pyspark.sql.streaming.state import GroupStateTimeout
 from pyspark.sql.types import IntegerType, StringType, StructField, StructType
 
 QUERY = os.environ.get("STREAM_QUERY", "main")
 TOPIC = os.environ.get("EVENTS_TOPIC", "arrivals")
-WINDOW_MINUTES = int(os.environ.get("WINDOW_MINUTES", "30"))
+PROFILE = os.environ.get("STREAM_PROFILE", "tumbling")
+WINDOW_MINUTES = int(os.environ.get("WINDOW_MINUTES", "30")) if PROFILE != "session" else None
+SLIDE_MINUTES = int(os.environ.get("SLIDE_MINUTES", "10")) if PROFILE == "sliding" else None
+GAP_MINUTES = int(os.environ.get("SESSION_GAP_MINUTES", "15")) if PROFILE == "session" else None
 WATERMARK_MINUTES = int(os.environ.get("WATERMARK_MINUTES", "10"))
 DEDUP = os.environ.get("DEDUP", "on") == "on"
 SINK = os.environ.get("SINK", "idempotent")
@@ -75,7 +85,7 @@ def fault(place: str) -> None:
 # ------------------------------------------------------------------------------------- обчислення
 
 
-def arrivals_windows(raw: DataFrame) -> DataFrame:
+def read_events(raw: DataFrame) -> DataFrame:
     events = (
         raw.select(F.from_json(F.col("value").cast("string"), SCHEMA).alias("e"))
         .select("e.*")
@@ -87,15 +97,29 @@ def arrivals_windows(raw: DataFrame) -> DataFrame:
         # Ідентифікатор пам'ятається, доки watermark не пройде event_time + затримку: стан обмежений,
         # але дублікат, що прийшов пізніше за цей горизонт, пройде як нова подія.
         events = events.dropDuplicatesWithinWatermark(["event_id"])
+    return events
 
+
+def arrival_windows(events: DataFrame) -> DataFrame:
+    slide = f"{SLIDE_MINUTES or WINDOW_MINUTES} minutes"  # крок = довжині: вікна не перетинаються
     return (
-        events.groupBy(F.window("event_time", f"{WINDOW_MINUTES} minutes").alias("w"), "doctor_id")
+        events.groupBy(F.window("event_time", f"{WINDOW_MINUTES} minutes", slide).alias("w"), "doctor_id")
         .agg(
             F.count("*").alias("arrivals"),
             F.count(F.when(F.col("late_min") > 0, True)).alias("late_arrivals"),
         )
-        .select("doctor_id", F.col("w.start").alias("window_start"), F.col("w.end").alias("window_end"),
+        .select("doctor_id", F.col("w.start").alias("period_start"), F.col("w.end").alias("period_end"),
                 "arrivals", "late_arrivals")
+    )
+
+
+def arrival_sessions(events: DataFrame) -> DataFrame:
+    return (
+        events.withColumn("event_ms", F.unix_millis("event_time"))
+        .groupBy("doctor_id")
+        .applyInPandasWithState(sessions.session_function(GAP_MINUTES), sessions.OUTPUT, sessions.STATE, "append",
+                                GroupStateTimeout.EventTimeTimeout)
+        .withColumnsRenamed({"session_start": "period_start", "session_end": "period_end"})
     )
 
 
@@ -116,6 +140,11 @@ UPSERT = {
           SET arrivals = arrival_window.arrivals + EXCLUDED.arrivals,
               late_arrivals = arrival_window.late_arrivals + EXCLUDED.late_arrivals""",
 }
+UPSERT_SESSION = """
+    INSERT INTO arrival_session (query, doctor_id, session_start, session_end, arrivals, late_arrivals, batch_id)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (query, doctor_id, session_start) DO UPDATE
+      SET session_end = EXCLUDED.session_end, arrivals = EXCLUDED.arrivals, late_arrivals = EXCLUDED.late_arrivals"""
 
 
 def write_batch(batch: DataFrame, batch_id: int) -> None:
@@ -143,8 +172,8 @@ def write_batch(batch: DataFrame, batch_id: int) -> None:
 
         with conn.cursor() as cur:
             cur.executemany(
-                UPSERT[SINK],
-                [(QUERY, r.doctor_id, r.window_start, r.window_end, r.arrivals, r.late_arrivals, batch_id)
+                UPSERT_SESSION if PROFILE == "session" else UPSERT[SINK],
+                [(QUERY, r.doctor_id, r.period_start, r.period_end, r.arrivals, r.late_arrivals, batch_id)
                  for r in rows],
             )
 
@@ -158,16 +187,16 @@ def write_batch(batch: DataFrame, batch_id: int) -> None:
 
 def register(conn: psycopg.Connection) -> None:
     """Запит із тим самим ім'ям мусить мати ті самі параметри: інакше стан checkpoint означає інше."""
-    params = (TOPIC, WINDOW_MINUTES, WATERMARK_MINUTES, DEDUP, SINK, SIGNAL_THRESHOLD)
+    params = (TOPIC, PROFILE, WINDOW_MINUTES, SLIDE_MINUTES, GAP_MINUTES, WATERMARK_MINUTES, DEDUP, SINK, SIGNAL_THRESHOLD)
     row = conn.execute(
-        "SELECT topic, window_minutes, watermark_minutes, dedup, sink, signal_threshold FROM stream_query "
-        "WHERE name = %s",
+        "SELECT topic, profile, window_minutes, slide_minutes, gap_minutes, watermark_minutes, dedup, sink, "
+        "signal_threshold FROM stream_query WHERE name = %s",
         (QUERY,),
     ).fetchone()
     if row is None:
         conn.execute(
-            "INSERT INTO stream_query (name, topic, window_minutes, watermark_minutes, dedup, sink, signal_threshold) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO stream_query (name, topic, profile, window_minutes, slide_minutes, gap_minutes, "
+            "watermark_minutes, dedup, sink, signal_threshold) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (QUERY, *params),
         )
     elif tuple(row) != params:
@@ -188,7 +217,7 @@ class Progress(StreamingQueryListener):
         self.conn = psycopg.connect(DATABASE_URL, autocommit=True)
 
     def onQueryStarted(self, event) -> None:
-        log("stream.started", run_id=str(event.runId), topic=TOPIC, watermark_minutes=WATERMARK_MINUTES,
+        log("stream.started", run_id=str(event.runId), topic=TOPIC, profile=PROFILE, watermark_minutes=WATERMARK_MINUTES,
             dedup=DEDUP, sink=SINK)
 
     def onQueryProgress(self, event) -> None:
@@ -216,6 +245,8 @@ class Progress(StreamingQueryListener):
 
 
 def main() -> None:
+    if PROFILE not in ("tumbling", "sliding", "session"):
+        raise SystemExit(f"STREAM_PROFILE={PROFILE!r}: expected tumbling, sliding or session")
     with psycopg.connect(DATABASE_URL) as conn:
         register(conn)
 
@@ -226,6 +257,7 @@ def main() -> None:
     )
     spark.sparkContext.setLogLevel("WARN")  # прогрес пише Progress у stream_progress
     spark.streams.addListener(Progress())
+    spark.sparkContext.addPyFile(sessions.__file__)  # функцію стану виконують процеси Python на executors
 
     reader = (
         spark.readStream.format("kafka")
@@ -237,8 +269,9 @@ def main() -> None:
     if MAX_OFFSETS:
         reader = reader.option("maxOffsetsPerTrigger", MAX_OFFSETS)
 
+    events = read_events(reader.load())
     query = (
-        arrivals_windows(reader.load())
+        (arrival_sessions(events) if PROFILE == "session" else arrival_windows(events))
         .writeStream.outputMode("append")
         .option("checkpointLocation", CHECKPOINT)
         .foreachBatch(write_batch)
