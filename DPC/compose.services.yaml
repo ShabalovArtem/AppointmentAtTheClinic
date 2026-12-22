@@ -1,7 +1,7 @@
 # DPC services (labs 1-6). Included by compose.yaml (standalone DPC) and by ../compose.yaml (joint
 # project with Web); postgres and migrate come from compose.infra.yaml or from the Web part. From this folder:
 #   cp .env.example .env && docker compose up -d --build
-# Docker needs about 10-12 GB of memory for everything; addresses and what to stop: README.md.
+# Docker needs about 10-12 GB of memory for everything; addresses and partial start: README.md.
 
 x-api: &api
   build: ./api
@@ -242,7 +242,7 @@ services:
       kafka:
         condition: service_healthy
     restart: "no"
-  stream:  # lab 5: spark/jobs/stream.py; parameters - README, section DPC ЛР5
+  stream:  # lab 5: spark/jobs/stream.py; parameters - docs/dpc-labs.md, ЛР5
     <<: *spark
     environment:
       SPARK_CONF_DIR: /opt/spark-conf
