@@ -1,8 +1,17 @@
-# D6.4: Ray and the coordinators on several machines (README.md of the project root, Docker Swarm).
+# D6.4: Ray and the coordinators on several machines.
 # From the root of the joint project on the manager node:
 #   docker stack deploy -c DPC/configs/swarm/stack.yaml dpc
 # The node with label db=true keeps everything that cannot move: database, etcd, api, ray-head. Ray workers and
 # coordinators run on the other nodes, one per node: such a node may be lost as a whole.
+# On real machines, once per cluster:
+#   docker swarm init --advertise-addr <IP>            # run the printed join command on the other nodes
+#   docker node update --label-add db=true <first node>
+#   docker service create --name registry --publish 5000:5000 registry:2
+# Images (R=localhost:5000), then docker push each of them:
+#   docker build -t $R/project-dpc-api:dev DPC/api
+#   docker build -t $R/project-dpc-coordinator:dev DPC/coordinator
+#   docker build -f DPC/configs/swarm/Dockerfile.migrate -t $R/project-dpc-migrate:dev .
+# docker stack deploy does not read .env: export the variables in the shell.
 
 x-env: &env
   DATABASE_URL: postgresql://app:app@postgres:5432/app
@@ -14,7 +23,7 @@ x-env: &env
   RAY_TASK_CPUS: "1"  # 4 tasks in flight fill both workers
   RECEIVER_DELAY_MS: ${RECEIVER_DELAY_MS:-0}
   COORD_ROLE: assigner
-  FAULTS: "off"  # enable with faults.yaml and a shared filesystem; see README
+  FAULTS: "off"  # enable with faults.yaml and a filesystem shared by all nodes (FAULTS_DIR)
 
 x-api-image: &api-image ${REGISTRY:-localhost:5000}/project-dpc-api:${APP_TAG:-dev}
 
