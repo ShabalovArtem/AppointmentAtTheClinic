@@ -1,4 +1,4 @@
-# D6.4: the same system on several machines with Docker Swarm (README.md of this folder).
+# D6.4: the same system on several machines with Docker Swarm (README.md of the project root, Docker Swarm).
 # From the root of the joint project on the manager node:
 #   docker stack deploy -c web/configs/swarm/stack.yaml web
 # Images come from a registry every node can reach: REGISTRY (localhost:5000 - the registry
